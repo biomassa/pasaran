@@ -7,6 +7,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-03
+
 ### Added
 
 - The first version of pasaran, a Joplin-compatible notes client for the terminal. pasaran started from mded 0.3.4.
@@ -26,10 +28,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - A help screen (`?`, `F1`) with the keys of view mode, edit mode, vim mode, the tree, the Insert file picker, and the mouse.
 - `T` opens the theme picker from the tree and the note.
 - `ctrl+`` shows or hides the notebook tree.
+- The tree has an empty row before each top-level notebook, Trash, and Conflicts.
 - CI on GitHub Actions: gofmt, go mod tidy, go vet, build, and tests with the race detector.
 
 ### Removed
 
 - The file mode of mded: the file sidebar, open a file by its path, `:e FILE`, `:w FILE`, and the `show_hidden` setting.
 
-[Unreleased]: https://github.com/biomassa/pasaran/commits/main
+[Unreleased]: https://github.com/biomassa/pasaran/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/biomassa/pasaran/releases/tag/v0.1.0
