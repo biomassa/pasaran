@@ -7,6 +7,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- In view mode, `←` moves the focus to the tree. In the tree, `→` on a note opens it and moves the focus to it.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added

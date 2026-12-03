@@ -282,6 +282,9 @@ func (m *Model) noteAction(a notetree.Action) {
 	switch a.Kind {
 	case notetree.Open:
 		m.openNote(a.ID)
+		if a.Focus && m.doc.noteID == a.ID {
+			m.focusPane(focusDoc)
+		}
 	case notetree.Status:
 		m.status(a.Text, false)
 	case notetree.Error:

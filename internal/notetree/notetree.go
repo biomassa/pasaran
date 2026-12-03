@@ -55,6 +55,7 @@ type Action struct {
 	Kind               ActionKind
 	ID, ParentID, Text string
 	Desc               bool
+	Focus              bool // Open: move the focus to the note
 }
 
 // The sort modes. They are also the values of the config key sidebar_sort.
@@ -571,7 +572,9 @@ func (t *Tree) HandleKey(msg tea.KeyPressMsg) (Action, tea.Cmd) {
 	case "end":
 		t.moveTo(len(rows) - 1)
 	case "right":
-		return t.enter(), nil
+		a := t.enter()
+		a.Focus = a.Kind == Open // on a note, → also moves the focus to it
+		return a, nil
 	case "enter", "space":
 		return t.toggle(), nil
 	case "left":

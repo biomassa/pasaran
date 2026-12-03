@@ -59,6 +59,11 @@ func (m *Model) viewKey(msg tea.KeyPressMsg) {
 		m.moveItem(-1)
 	case "tab", "shift+tab": // the other pane: the sidebar shows if it is hidden
 		m.focusPane(focusTree)
+	case "left": // the tree, with its cursor on the open note
+		if m.doc.isNote() {
+			m.nt.Select(m.doc.noteID)
+		}
+		m.focusPane(focusTree)
 	case "enter":
 		// A selected item (tab) comes first. Else, while the search highlights are on,
 		// enter edits the document at the current match.

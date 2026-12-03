@@ -222,3 +222,39 @@ func TestPaneMenu(t *testing.T) {
 		t.Fatal("Insert file")
 	}
 }
+
+func TestArrowsBetweenPanes(t *testing.T) {
+	a, m := notesApp(t, Options{})
+	top := itemByTitle(t, m, "Top")
+	m.nb.Repo.Mu.Lock()
+	n, _ := m.nb.Repo.CreateNote(top.ID(), "arrow note", "x")
+	m.nb.Repo.Mu.Unlock()
+	m.refreshTree()
+
+	// → on a notebook opens it and keeps the focus in the tree.
+	m.nt.Select(top.ID())
+	m.focus = focusTree
+	a.Update(keyOf("right"))
+	if m.focus != focusTree {
+		t.Fatal("→ on a notebook moved the focus")
+	}
+	// → on a note opens it and focuses it.
+	m.nt.Select(n.ID())
+	a.Update(keyOf("right"))
+	if m.doc.noteID != n.ID() || m.focus != focusDoc {
+		t.Fatalf("→ on a note: open %q focus %v", m.doc.noteID, m.focus)
+	}
+	// ← in view mode goes back to the tree, on the open note.
+	m.nt.Select(top.ID())
+	a.Update(keyOf("left"))
+	if m.focus != focusTree || m.nt.Current() != n.ID() {
+		t.Fatalf("←: focus %v cursor %q", m.focus, m.nt.Current())
+	}
+	// In edit mode, ← moves the text cursor.
+	a.Update(keyOf("tab"))
+	a.Update(keyOf("e"))
+	a.Update(keyOf("left"))
+	if m.focus != focusDoc {
+		t.Fatal("← in edit mode left the note")
+	}
+}

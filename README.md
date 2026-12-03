@@ -181,7 +181,7 @@ The tree shows the notebooks and their notes. `Trash` is at the bottom. `Conflic
 | `pgup`, `pgdown` | Move one screen. |
 | `home`, `end` | Go to the first or the last entry. |
 | `enter`, `space`, double-click | Open a note. Open or close a notebook. |
-| `→` | Open a note or a notebook, then go to its first entry. |
+| `→` | Open a notebook, then go to its first entry. On a note: open the note and move the focus to it. |
 | `←` | Close a notebook, or go to the parent. |
 | `a` | Make a new note. |
 | `A` | Make a new notebook. |
@@ -239,6 +239,7 @@ pasaran saves a note 1 second after you stop typing. The border of the note show
 | `esc` | Remove the search highlights. |
 | `e`, `i` | Edit. |
 | `tab`, `shift+tab` | Move the focus to the tree. |
+| `←` | Move the focus to the tree. |
 | `?`, `F1` | Show the keys. |
 | `q`, `ctrl+q` | Quit. |
 

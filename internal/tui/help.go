@@ -56,6 +56,7 @@ var (
 		{"esc", "clear the search highlight"},
 		{"e, i", "edit"},
 		{"tab, shift+tab", "focus the notebook tree"},
+		{"←", "focus the notebook tree"},
 		{"?, F1", "this help"},
 		{"q, ctrl+q", "quit"},
 	}
@@ -104,7 +105,7 @@ var (
 		{"pgup, pgdown", "one screen up, down"},
 		{"home, end", "first, last entry"},
 		{"enter, space, double-click", "open a note, open or close a notebook"},
-		{"→", "open a note or a notebook, then go to its first entry"},
+		{"→", "open a notebook, then go to its first entry; on a note: open it and focus it"},
 		{"←", "close a notebook, or go to the parent"},
 		{"a", "new note"},
 		{"A", "new notebook"},
