@@ -716,4 +716,3 @@ func watch(dir string) <-chan struct{} {
 	}()
 	return ch
 }
-
