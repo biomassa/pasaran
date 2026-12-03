@@ -1,0 +1,21 @@
+# Build output
+/pasaran
+*.test
+*.out
+
+# Local settings
+config.toml
+.env
+*.env
+
+# AI assistant files
+CLAUDE*.md
+.claude*
+.mcp.json
+AGENTS.md
+
+# Release builds
+/dist/
+
+# Local design notes
+/docs/DESIGN.md
