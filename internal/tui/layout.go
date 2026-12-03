@@ -152,6 +152,9 @@ func (m *Model) blocksOf() []markdown.Block {
 // unitRows returns the rows of the layout unit that starts at line from (a line, or a
 // whole code block or table). relayout sets the options first.
 func (m *Model) unitRows(from int) []markdown.Row {
+	if a, b, ok := m.repeatedTitle(); ok && from >= a && from <= b {
+		return nil
+	}
 	return m.cache.UnitRows(m.doc.buf.Lines, m.lo, m.blk, from)
 }
 

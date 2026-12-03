@@ -74,17 +74,17 @@ func (m *Model) screen() string {
 			label = m.nt.Extra // the sync state matters more than the sort
 		}
 		title, foot := st.Render(sb.Title()), st.Render(ui.Trunc(label, room))
+		if sb.Title() == "" {
+			title = ""
+		}
 		panes = append(panes, ui.PaneLinesFoot(title, foot, ui.PadLines(append(make([]string, m.paneGap()), sb.View(tr.w-2, max(1, tr.h-2-m.paneGap()), m.focus == focusTree)...), tr.w-2, tr.h-2), tr.w, border, theme.Border, true))
 	}
 	border := theme.Border
 	docTitle := m.doc.title()
 	if m.notesMode() {
+		docTitle = "" // the note shows its title as the heading of its first line
 		if m.doc.isNote() {
-			if s := m.noteState(); s != "" {
-				docTitle += " · " + s
-			}
-		} else {
-			docTitle = ""
+			docTitle = m.noteState()
 		}
 	}
 	title := theme.St(theme.Muted).Bold(true).Render(docTitle)

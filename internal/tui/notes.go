@@ -20,6 +20,7 @@ import (
 	"github.com/biomassa/pasaran/internal/joplin/item"
 	"github.com/biomassa/pasaran/internal/joplin/notes"
 	"github.com/biomassa/pasaran/internal/joplin/syncer"
+	"github.com/biomassa/pasaran/internal/markdown"
 	"github.com/biomassa/pasaran/internal/notetree"
 	"github.com/biomassa/pasaran/internal/theme"
 	"github.com/biomassa/pasaran/internal/ui"
@@ -176,6 +177,29 @@ func (m *Model) newNote(parentID string) {
 }
 
 // noteSaved is the state of the autosave for the pane title.
+// repeatedTitle returns the lines that view mode hides in a note: a first line of
+// the text that only repeats the title (plain or as a heading), and the empty line
+// after it. The lines stay in the note and show in edit mode.
+func (m *Model) repeatedTitle() (from, to int, ok bool) {
+	d := m.doc
+	if m.mode != modeView || !d.isNote() || len(d.buf.Lines) < 3 || len(d.buf.Lines[1]) != 0 {
+		return 0, 0, false
+	}
+	title, _ := splitNote(string(d.buf.Lines[0]) + "\n")
+	first := strings.TrimSpace(headingPrefix.ReplaceAllString(string(d.buf.Lines[2]), ""))
+	if title == "" || first != title {
+		return 0, 0, false
+	}
+	if a, b := markdown.Unit(m.blk, 2); a != 2 || b != 2 {
+		return 0, 0, false // the line is part of a longer paragraph
+	}
+	to = 2
+	if len(d.buf.Lines) > 3 && len(d.buf.Lines[3]) == 0 {
+		to = 3
+	}
+	return 2, to, true
+}
+
 func (m *Model) noteState() string {
 	d := m.doc
 	switch {

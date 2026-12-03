@@ -193,7 +193,7 @@ func TestNewEncryptedFolderFlow(t *testing.T) {
 		t.Fatalf("not unlocked: %q", a.err)
 	}
 	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	if !strings.Contains(a.View().Content, "notebooks") {
+	if !strings.Contains(a.View().Content, "no notebooks · A makes one") {
 		t.Fatal("the notes view is not shown")
 	}
 	a.main.nb.Repo.Store().Close()
@@ -303,5 +303,51 @@ func TestNotesPaneGap(t *testing.T) {
 	}
 	if !strings.Contains(lines[2], "Hello note") {
 		t.Fatalf("note text must start on row 2:\n%s", strings.Join(lines[:8], "\n"))
+	}
+}
+
+func TestRepeatedTitleHiddenInViewMode(t *testing.T) {
+	home, _ := fixtureHome(t)
+	a := NewApp(AppOptions{Options: Options{Config: config.Defaults()}, DataDir: t.TempDir(), Home: home, SaveSyncDir: func(string) error { return nil }})
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	drive(t, a, "enter", "test123", "enter")
+	m := a.main
+	defer m.nb.Repo.Store().Close()
+	rep, err := m.nb.Engine.Sync(t.Context())
+	a.Update(syncDoneMsg{rep, err})
+	var nb string
+	for _, it := range m.nb.Repo.All() {
+		if it.Title == "Top" {
+			nb = it.ID()
+		}
+	}
+	m.nb.Repo.Mu.Lock()
+	n, err := m.nb.Repo.CreateNote(nb, "linker", "linker\n\n## links / names sources")
+	m.nb.Repo.Mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.openNote(n.ID())
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	lines := screenLines(m)
+	if strings.Contains(lines[0], "linker") {
+		t.Fatalf("the border must not show the title: %q", lines[0])
+	}
+	count := 0
+	for _, l := range lines[:len(lines)-1] { // the status line names the note
+		count += strings.Count(l, "linker")
+	}
+	if count != 1 {
+		t.Fatalf("title shows %d times:\n%s", count, strings.Join(lines[:8], "\n"))
+	}
+	m.enterEdit(nil)
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	lines = screenLines(m)
+	count = 0
+	for _, l := range lines[:len(lines)-1] { // the status line names the note
+		count += strings.Count(l, "linker")
+	}
+	if count != 2 || !strings.Contains(lines[0], "saved") {
+		t.Fatalf("edit mode:\n%s", strings.Join(lines[:8], "\n"))
 	}
 }

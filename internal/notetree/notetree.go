@@ -355,9 +355,9 @@ func (t *Tree) SortLabel() string {
 // Title returns the pane title.
 func (t *Tree) Title() string {
 	if t.filter != "" {
-		return "notebooks · /" + t.filter
+		return "/" + t.filter
 	}
-	return "notebooks"
+	return ""
 }
 
 // Hints returns the key hints of the sidebar.
