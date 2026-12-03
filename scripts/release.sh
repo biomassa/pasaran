@@ -1,5 +1,5 @@
 #!/bin/sh
-# release.sh makes an mded release: it runs the tests, builds the binaries for Linux
+# release.sh makes a pasaran release: it runs the tests, builds the binaries for Linux
 # and macOS (amd64 and arm64), makes the Git tag, and publishes a GitHub release with the
 # notes of the version from CHANGELOG.md.
 #
@@ -102,11 +102,11 @@ mkdir dist
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
 	os=${target%/*}
 	arch=${target#*/}
-	name=mded_${ver}_${os}_${arch}
+	name=pasaran_${ver}_${os}_${arch}
 	mkdir "dist/$name"
 	CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-		-ldflags "-s -w -X github.com/biomassa/mded/internal/version.Version=$ver" \
-		-o "dist/$name/mded" ./cmd/mded
+		-ldflags "-s -w -X github.com/biomassa/pasaran/internal/version.Version=$ver" \
+		-o "dist/$name/pasaran" ./cmd/pasaran
 	cp README.md CHANGELOG.md "dist/$name/"
 	[ ! -f LICENSE ] || cp LICENSE "dist/$name/"
 	tar -C dist -czf "dist/$name.tar.gz" "$name"
@@ -131,7 +131,7 @@ if $dry; then
 	echo "dry run: the release notes are in dist/notes.md. No tag, no release."
 	exit 0
 fi
-git tag -a "$tag" -m "mded $ver"
+git tag -a "$tag" -m "pasaran $ver"
 git push origin main "$tag"
-gh release create "$tag" dist/*.tar.gz dist/checksums.txt --title "mded $ver" --notes-file dist/notes.md
+gh release create "$tag" dist/*.tar.gz dist/checksums.txt --title "pasaran $ver" --notes-file dist/notes.md
 echo "released $tag"

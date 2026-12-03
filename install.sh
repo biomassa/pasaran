@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Installs the latest mded release binary. You do not need Go.
+# Installs the latest pasaran release binary. You do not need Go.
 # The INSTALL_DIR variable sets the target directory (default: ~/.local/bin).
 set -Eeuo pipefail
 
-REPO="biomassa/mded"
+REPO="biomassa/pasaran"
 INSTALL_DIR="${INSTALL_DIR:-$HOME/.local/bin}"
 API_URL="https://api.github.com/repos/${REPO}/releases/latest"
 TMP_DIR=""
@@ -11,11 +11,11 @@ OS=""
 ARCH=""
 
 log() {
-    printf '[mded] %s\n' "$*"
+    printf '[pasaran] %s\n' "$*"
 }
 
 die() {
-    printf '[mded] ERROR: %s\n' "$*" >&2
+    printf '[pasaran] ERROR: %s\n' "$*" >&2
     exit 1
 }
 
@@ -139,13 +139,13 @@ check_current_version() {
     local wanted="$1"
     local current
 
-    [[ -x "$INSTALL_DIR/mded" ]] || return 0
+    [[ -x "$INSTALL_DIR/pasaran" ]] || return 0
 
-    current="$("$INSTALL_DIR/mded" --version </dev/null 2>/dev/null | awk '{print $NF}')" ||
+    current="$("$INSTALL_DIR/pasaran" --version </dev/null 2>/dev/null | awk '{print $NF}')" ||
         current=""
 
     if [[ "$current" == "$wanted" ]]; then
-        log "mded is already up-to-date (version $wanted)"
+        log "pasaran is already up-to-date (version $wanted)"
         exit 0
     fi
 
@@ -175,7 +175,7 @@ main() {
 
     check_current_version "$version"
 
-    local archive_name="mded_${version}_${OS}_${ARCH}.tar.gz"
+    local archive_name="pasaran_${version}_${OS}_${ARCH}.tar.gz"
 
     log "Release: $tag"
     log "Asset: $archive_name"
@@ -198,18 +198,18 @@ main() {
     tar -xzf "$TMP_DIR/$archive_name" -C "$TMP_DIR/extracted"
 
     local binary
-    binary="$(find "$TMP_DIR/extracted" -type f -name mded -print -quit)"
+    binary="$(find "$TMP_DIR/extracted" -type f -name pasaran -print -quit)"
 
     [[ -n "$binary" ]] ||
-        die "mded binary not found in archive"
+        die "pasaran binary not found in archive"
 
     mkdir -p "$INSTALL_DIR"
-    install -m 0755 "$binary" "$INSTALL_DIR/mded"
+    install -m 0755 "$binary" "$INSTALL_DIR/pasaran"
 
-    [[ -x "$INSTALL_DIR/mded" ]] ||
+    [[ -x "$INSTALL_DIR/pasaran" ]] ||
         die "Installation failed"
 
-    log "Installed: $INSTALL_DIR/mded"
+    log "Installed: $INSTALL_DIR/pasaran"
 
     case ":${PATH}:" in
         *":${INSTALL_DIR}:"*)
@@ -220,7 +220,7 @@ main() {
             ;;
     esac
 
-    log "Installation completed: mded $version"
+    log "Installation completed: pasaran $version"
 }
 
 main "$@"
