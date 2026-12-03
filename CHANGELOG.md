@@ -7,10 +7,6 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
-### Added
-
-- In view mode, `←` moves the focus to the tree. In the tree, `→` on a note opens it and moves the focus to it.
-
 ## [0.1.0] - 2026-12-03
 
 ### Added
@@ -33,6 +29,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - `T` opens the theme picker from the tree and the note.
 - `ctrl+`` shows or hides the notebook tree.
 - The tree has an empty row before each top-level notebook, Trash, and Conflicts.
+- In view mode, `←` moves the focus to the tree. In the tree, `→` on a note opens it and moves the focus to it.
 - CI on GitHub Actions: gofmt, go mod tidy, go vet, build, and tests with the race detector.
 
 ### Removed
