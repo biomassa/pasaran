@@ -20,6 +20,7 @@ import (
 	"sort"
 
 	"golang.org/x/crypto/argon2"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -37,6 +38,9 @@ var ErrWrongPassword = errors.New("store: wrong password")
 
 // ErrNotFound is returned for missing items and blobs.
 var ErrNotFound = errors.New("store: not found")
+
+// ErrLocked is returned when another process has the store open.
+var ErrLocked = errors.New("store: another pasaran has this store open")
 
 // ErrNoStore is returned by Open when the directory holds no store.
 var ErrNoStore = errors.New("store: no store in this directory")
@@ -60,6 +64,34 @@ type meta struct {
 type Store struct {
 	dir  string
 	aead cipher.AEAD
+	lock *os.File
+}
+
+// lockDir takes an exclusive lock on the store directory, so that two
+// processes never write one store.
+func lockDir(dir string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, ErrLocked
+		}
+		return nil, err
+	}
+	return f, nil
+}
+
+// Close releases the lock of the store.
+func (s *Store) Close() error {
+	if s.lock == nil {
+		return nil
+	}
+	err := s.lock.Close()
+	s.lock = nil
+	return err
 }
 
 // Exists reports whether dir holds a store.
@@ -96,8 +128,13 @@ func Create(dir, password string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir, aead: aead}
+	lock, err := lockDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{dir: dir, aead: aead, lock: lock}
 	if err := s.writeSealed(checkFile, []byte(checkContent)); err != nil {
+		s.Close()
 		return nil, err
 	}
 	raw, err := json.MarshalIndent(m, "", "  ")
@@ -106,6 +143,7 @@ func Create(dir, password string) (*Store, error) {
 	}
 	// meta.json is written last: a store without it does not exist.
 	if err := writeAtomic(filepath.Join(dir, metaFile), raw); err != nil {
+		s.Close()
 		return nil, err
 	}
 	return s, nil
@@ -135,6 +173,9 @@ func Open(dir, password string) (*Store, error) {
 	check, err := s.readSealed(checkFile)
 	if err != nil || string(check) != checkContent {
 		return nil, ErrWrongPassword
+	}
+	if s.lock, err = lockDir(dir); err != nil {
+		return nil, err
 	}
 	return s, nil
 }

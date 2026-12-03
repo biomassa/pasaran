@@ -50,6 +50,7 @@ func TestCreateEditReload(t *testing.T) {
 		t.Fatal("new note must need upload")
 	}
 
+	r.Store().Close()
 	st, err := store.Open(dir, "pw")
 	if err != nil {
 		t.Fatal(err)
@@ -143,5 +144,19 @@ func TestAttach(t *testing.T) {
 	b, err := r.Blob(res.ID())
 	if err != nil || len(b) != 3 {
 		t.Fatal(err)
+	}
+}
+
+func TestEditIsNewerThanSyncTime(t *testing.T) {
+	r, _ := newRepo(t)
+	f, _ := r.CreateFolder("", "A")
+	n, _ := r.CreateNote(f.ID(), "n", "")
+	// The last download came from a device whose clock is ahead.
+	r.Entry(n.ID()).SyncTime = r.Now() + 60_000
+	if err := r.UpdateNote(n.ID(), "n", "edit"); err != nil {
+		t.Fatal(err)
+	}
+	if !r.NeedsUpload(r.Get(n.ID())) {
+		t.Fatal("a local edit must always need upload")
 	}
 }

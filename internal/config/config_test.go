@@ -10,7 +10,7 @@ func setup(t *testing.T) string {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
-	return filepath.Join(dir, "mded", "config.toml")
+	return filepath.Join(dir, "pasaran", "config.toml")
 }
 
 func write(t *testing.T, p, s string) {
@@ -80,18 +80,18 @@ func TestSaveKeepsOtherKeys(t *testing.T) {
 func TestSidebarSortRoundTrip(t *testing.T) {
 	p := setup(t)
 	write(t, p, "tab_width = 8\n")
-	if c, _ := Load(); c.SidebarSort != "name" || c.SidebarSortDesc {
+	if c, _ := Load(); c.SidebarSort != "title" || c.SidebarSortDesc {
 		t.Fatalf("defaults %+v", c)
 	}
-	if err := SaveSidebarSort("size", true); err != nil {
+	if err := SaveSidebarSort("updated", true); err != nil {
 		t.Fatal(err)
 	}
 	c, err := Load()
-	if err != nil || c.SidebarSort != "size" || !c.SidebarSortDesc || c.TabWidth != 8 {
+	if err != nil || c.SidebarSort != "updated" || !c.SidebarSortDesc || c.TabWidth != 8 {
 		t.Fatalf("got %+v, %v", c, err)
 	}
 	write(t, p, "sidebar_sort = \"bogus\"\nsidebar_sort_desc = true\n")
-	if c, _ := Load(); c.SidebarSort != "name" || c.SidebarSortDesc {
+	if c, _ := Load(); c.SidebarSort != "title" || c.SidebarSortDesc {
 		t.Fatalf("bad mode: %+v", c)
 	}
 }

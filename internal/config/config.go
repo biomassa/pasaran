@@ -1,4 +1,4 @@
-// Package config reads and writes the mded settings.
+// Package config reads and writes the pasaran settings.
 package config
 
 import (
@@ -20,10 +20,12 @@ type Config struct {
 	ShowHidden   bool   `toml:"show_hidden"`    // hidden files in the sidebar at start
 	TabWidth     int    `toml:"tab_width"`      // indent unit in spaces
 	SidebarWidth int    `toml:"sidebar_width"`  // sidebar width in columns
-	// SidebarSort is the sort mode of the sidebar: "name", "time", "size", or "type".
+	// SidebarSort is the sort mode of the sidebar: "title", "updated", or "created".
 	SidebarSort string `toml:"sidebar_sort"`
 	// SidebarSortDesc is the direction of the sort: true is descending.
 	SidebarSortDesc bool `toml:"sidebar_sort_desc"`
+	// SyncDir is the Joplin sync folder, "" before the first start.
+	SyncDir string `toml:"sync_dir"`
 }
 
 // Defaults returns the settings of a missing config file.
@@ -35,7 +37,7 @@ func Defaults() Config {
 		Images:       "auto",
 		TabWidth:     4,
 		SidebarWidth: 30,
-		SidebarSort:  "name",
+		SidebarSort:  "title",
 	}
 }
 
@@ -58,7 +60,7 @@ func (c *Config) validate() {
 		c.TabWidth = d.TabWidth
 	}
 	switch c.SidebarSort {
-	case "name", "time", "size", "type":
+	case "title", "updated", "created":
 	default:
 		c.SidebarSort, c.SidebarSortDesc = d.SidebarSort, d.SidebarSortDesc
 	}
@@ -67,13 +69,13 @@ func (c *Config) validate() {
 	}
 }
 
-// Path returns the config file location (~/.config/mded/config.toml).
+// Path returns the config file location (~/.config/pasaran/config.toml).
 func Path() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "mded", "config.toml"), nil
+	return filepath.Join(dir, "pasaran", "config.toml"), nil
 }
 
 // Load reads the config file. A missing file gives the defaults. A missing or bad key
@@ -103,6 +105,9 @@ func SaveSidebarWidth(w int) error { return saveKey("sidebar_width", int64(w)) }
 func SaveSidebarSort(mode string, desc bool) error {
 	return saveKeys(map[string]any{"sidebar_sort": mode, "sidebar_sort_desc": desc})
 }
+
+// SaveSyncDir writes the sync folder into the config file and keeps the other keys.
+func SaveSyncDir(dir string) error { return saveKey("sync_dir", dir) }
 
 // saveKey writes one key.
 func saveKey(key string, val any) error { return saveKeys(map[string]any{key: val}) }

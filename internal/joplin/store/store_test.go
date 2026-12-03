@@ -31,6 +31,10 @@ func TestCreateOpenRoundTrip(t *testing.T) {
 	if _, err := Open(dir, "wrong"); !errors.Is(err, ErrWrongPassword) {
 		t.Fatalf("wrong password: %v", err)
 	}
+	if _, err := Open(dir, "pw"); !errors.Is(err, ErrLocked) {
+		t.Fatalf("second open while locked: %v", err)
+	}
+	s.Close()
 	s2, err := Open(dir, "pw")
 	if err != nil {
 		t.Fatal(err)

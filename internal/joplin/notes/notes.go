@@ -194,6 +194,19 @@ func (r *Repo) Entry(id string) *SyncEntry {
 // touch sets the change timestamps of an item and stores it.
 func (r *Repo) touch(it *item.Item) error {
 	now := r.now()
+	// A local change must look newer than the synced copy and the previous
+	// version, or the sync would not upload it and a download could
+	// overwrite it. Clocks of other devices can be ahead, and two changes
+	// can fall in one millisecond.
+	if e := r.State.Sync[it.ID()]; e != nil && now <= e.SyncTime {
+		now = e.SyncTime + 1
+	}
+	if prev := it.GetTime("updated_time"); now <= prev {
+		now = prev + 1
+	}
+	if now > r.lastNow {
+		r.lastNow = now
+	}
 	it.SetTime("updated_time", now)
 	if it.Has("user_updated_time") {
 		it.SetTime("user_updated_time", now)
