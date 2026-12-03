@@ -218,6 +218,44 @@ func (m *Manager) load(path string) error {
 	return nil
 }
 
+// LoadBytes decodes an image that is not a file, off the UI goroutine. key names the
+// image in place of a path in Size and Place. read runs in the command and gives the
+// bytes, which stay in memory only. A cached key does not load again until Forget
+// drops it. It returns nil when the key is cached or a load of it is running.
+func (m *Manager) LoadBytes(key string, read func() ([]byte, error)) tea.Cmd {
+	m.mu.Lock()
+	_, found := m.images[key]
+	if found || m.loading[key] {
+		m.mu.Unlock()
+		return nil
+	}
+	m.loading[key] = true
+	m.mu.Unlock()
+	return func() tea.Msg {
+		err := m.loadBytes(key, read)
+		m.mu.Lock()
+		delete(m.loading, key)
+		m.mu.Unlock()
+		return LoadedMsg{Path: key, Err: err}
+	}
+}
+
+// loadBytes reads and decodes one image into the cache.
+func (m *Manager) loadBytes(key string, read func() ([]byte, error)) error {
+	data, err := read()
+	if err != nil {
+		return err
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.images[key] = entry{img: img}
+	m.mu.Unlock()
+	return nil
+}
+
 // Forget drops the cache entries of a path, for example when the file changed.
 // Images already sent to the terminal stay until DeleteAll.
 func (m *Manager) Forget(path string) {

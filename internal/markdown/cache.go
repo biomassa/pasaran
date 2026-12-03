@@ -135,8 +135,45 @@ func (c *Cache) PreviewRows(src string, tw int) []Row {
 	if rows, ok := c.preview[src]; ok {
 		return rows
 	}
-	var rows []Row
 	cells, level := PreviewCells(src)
+	rows := cellRows(cells, level, tw)
+	c.preview[src] = rows
+	return rows
+}
+
+// NotedRows is PreviewRows with a note after some image references, for example
+// " (missing)". notes maps the Start of a reference to its note. The rows are not cached.
+func NotedRows(src string, tw int, notes map[int]string) []Row {
+	cells, level := PreviewCells(src)
+	if len(notes) > 0 && level != -1 {
+		st := theme.St(theme.Dim)
+		for _, ref := range FindImages(src) {
+			note := notes[ref.Start]
+			if note == "" {
+				continue
+			}
+			last := -1 // the last cell of the reference
+			for k, cl := range cells {
+				if cl.Src >= ref.Start && cl.Src < ref.End {
+					last = k
+				}
+			}
+			if last < 0 {
+				continue
+			}
+			add := make([]Cell, 0, len(note))
+			for _, r := range note {
+				add = append(add, Cell{r, &st, ref.End - 1})
+			}
+			cells = append(cells[:last+1], append(add, cells[last+1:]...)...)
+		}
+	}
+	return cellRows(cells, level, tw)
+}
+
+// cellRows wraps the cells of a source line into rows of width tw.
+func cellRows(cells []Cell, level, tw int) []Row {
+	var rows []Row
 	if level == -1 { // a rule: the margin, the indent, and the line
 		rows = []Row{{Pre: "  " + theme.St(theme.Dim).Render(strings.Repeat("─", BodyWidth(tw)))}}
 	} else {
@@ -165,7 +202,6 @@ func (c *Cache) PreviewRows(src string, tw int) []Row {
 			rows = append(rows, row)
 		}
 	}
-	c.preview[src] = rows
 	return rows
 }
 

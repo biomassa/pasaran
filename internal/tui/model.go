@@ -168,9 +168,11 @@ type Model struct {
 	blkOK  bool
 	placed map[int]placedImage
 
-	imgTried map[string]bool // image files that a load started for
-	shown    *atomic.Int64   // the time of the first View call (Unix ns), or 0: see afterFirstFrame
-	imgGen   int             // counts finished image loads, for the layout key
+	imgTried map[string]bool  // image files that a load started for
+	imgErr   map[string]error // the images whose load failed, with the error
+	resVer   map[string]int64 // the blob_updated_time of the resource images, after a sync
+	shown    *atomic.Int64    // the time of the first View call (Unix ns), or 0: see afterFirstFrame
+	imgGen   int              // counts finished image loads, for the layout key
 
 	// Mouse state.
 	lastClick  clickInfo
@@ -182,6 +184,9 @@ type Model struct {
 
 	cmds     []tea.Cmd
 	quitting bool
+
+	openDir   string // the directory of the resources opened with the system app, or ""
+	attachDir string // the directory of the last file that ctrl+p attached
 }
 
 // revealReq asks the layout to scroll to a source line.
@@ -204,6 +209,8 @@ func New(o Options) (*Model, error) {
 		sidebarW:  cfg.SidebarWidth,
 		vimFlavor: (o.Vim || cfg.DefaultMode == "vim") && o.NewVim != nil,
 		imgTried:  map[string]bool{},
+		imgErr:    map[string]error{},
+		resVer:    map[string]int64{},
 		shown:     new(atomic.Int64),
 	}
 	if o.Notes != nil {
@@ -251,6 +258,7 @@ func New(o Options) (*Model, error) {
 // Cleanup returns the escape sequences that delete the images of this run from the
 // terminal. The command writes them after the program ends. It is empty without images.
 func (m *Model) Cleanup() string {
+	m.removeOpenDir()
 	if m.opts.Images == nil {
 		return ""
 	}
@@ -330,6 +338,11 @@ func (m *Model) update(msg tea.Msg) {
 		}
 	case kitty.LoadedMsg:
 		m.imgGen++
+		if msg.Err != nil {
+			m.imgErr[msg.Path] = msg.Err
+		} else {
+			delete(m.imgErr, msg.Path)
+		}
 	case tea.PasteMsg:
 		m.paste(msg.Content)
 	case tea.ClipboardMsg:
@@ -701,6 +714,18 @@ func (m *Model) back() {
 		return
 	}
 	prev := m.hist[len(m.hist)-1]
+	if prev.noteID != "" { // the note may have changed: show its current text
+		nd, err := m.noteDoc(prev.noteID)
+		if err != nil {
+			m.hist = m.hist[:len(m.hist)-1]
+			m.status("no such note: "+prev.noteID, true)
+			return
+		}
+		if nd.buf.Text() == prev.buf.Text() {
+			nd = prev
+		}
+		prev = nd
+	}
 	m.guard(func() {
 		m.hist = m.hist[:len(m.hist)-1]
 		m.setDoc(prev)
@@ -753,6 +778,12 @@ func (m *Model) write(path string) bool {
 
 // followLink opens the target of a link.
 func (m *Model) followLink(url string) {
+	if m.notesMode() {
+		if id, ok := resourceID(url); ok {
+			m.followJoplinLink(id)
+			return
+		}
+	}
 	if hasScheme(url) {
 		open := m.opts.OpenURL
 		if open == nil {
@@ -905,7 +936,11 @@ func (m *Model) apply(effects []keymap.Effect) {
 		case keymap.KindSetClipboard:
 			m.cmd(tea.SetClipboard(e.Text))
 		case keymap.KindReadClipboard:
-			m.cmd(tea.ReadClipboard)
+			if m.notesMode() && !m.vimFlavor && m.mode == modeEdit {
+				m.cmd(m.pasteImageCmd()) // an image in the clipboard goes in as an attachment
+			} else {
+				m.cmd(tea.ReadClipboard)
+			}
 		case keymap.KindSave:
 			if m.notesMode() && m.mode == modeEdit {
 				m.leaveEdit() // saves, then view mode

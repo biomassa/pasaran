@@ -23,9 +23,14 @@ import (
 // text prompt in the status line. enter in that prompt inserts the image line below the
 // cursor line. esc in that prompt goes back to the picker.
 
+// In notes mode the picker attaches a file instead (see attachFile): it lists images and
+// PDFs, it has no alt text prompt, and it starts in the directory of the last attach.
+
 const (
 	pickerTitle = "Insert image"
 	pickerHint  = "↑/↓ move · → open · ← up · type to filter · enter pick · esc cancel"
+	attachTitle = "Insert file"
+	attachHint  = "↑/↓ move · → open · ← up · type to filter · enter insert · esc cancel"
 	altPrompt   = "alt text: "
 	parentName  = "../"
 )
@@ -45,6 +50,7 @@ type imgInfo struct {
 
 // imagePicker is the open picker.
 type imagePicker struct {
+	attach  bool // notes mode: the pick attaches the file, and PDFs show too
 	dir     string
 	entries []pickEntry // the entries of dir, without the parent row, sorted
 	filter  []rune
@@ -65,14 +71,23 @@ type imagePicker struct {
 // directory for a document without a path.
 func (m *Model) openImagePicker() {
 	dir := ""
-	if m.doc.abs != "" {
+	attach := m.notesMode()
+	if attach {
+		dir = m.attachDir
+		if dir == "" {
+			dir, _ = os.UserHomeDir()
+		}
+		if dir == "" {
+			dir = "."
+		}
+	} else if m.doc.abs != "" {
 		dir = filepath.Dir(m.doc.abs)
 	} else if wd, err := os.Getwd(); err == nil {
 		dir = wd
 	} else {
 		dir = "."
 	}
-	p := &imagePicker{info: map[string]imgInfo{}}
+	p := &imagePicker{info: map[string]imgInfo{}, attach: attach}
 	if err := p.setDir(dir, m.showHidden()); err != nil {
 		m.status("cannot read "+dir+": "+errText(err), true)
 		return
@@ -80,9 +95,9 @@ func (m *Model) openImagePicker() {
 	m.img = p
 }
 
-// readEntries lists the directories and the image files of dir. Directories come first,
-// and each group is sorted by name without regard to case.
-func readEntries(dir string, hidden bool) ([]pickEntry, error) {
+// readEntries lists the directories and the image files of dir, and the PDF files if pdf
+// is set. Directories come first, and each group is sorted by name without regard to case.
+func readEntries(dir string, hidden, pdf bool) ([]pickEntry, error) {
 	des, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -99,7 +114,7 @@ func readEntries(dir string, hidden bool) ([]pickEntry, error) {
 				isDir = st.IsDir()
 			}
 		}
-		if isDir || isImage(name) {
+		if isDir || isImage(name) || pdf && isPDF(name) {
 			out = append(out, pickEntry{name, isDir})
 		}
 	}
@@ -115,7 +130,7 @@ func readEntries(dir string, hidden bool) ([]pickEntry, error) {
 // setDir reads dir and makes it the current directory. The filter and the cursor reset.
 // On an error nothing changes.
 func (p *imagePicker) setDir(dir string, hidden bool) error {
-	es, err := readEntries(dir, hidden)
+	es, err := readEntries(dir, hidden, p.attach)
 	if err != nil {
 		return err
 	}
@@ -270,6 +285,9 @@ func (m *Model) pickerEnter(dirOnly bool) {
 		if err := p.setDir(dir, m.showHidden()); err != nil {
 			m.status("cannot read "+dir+": "+errText(err), true)
 		}
+	case !dirOnly && p.attach:
+		m.img = nil
+		m.attachFile(filepath.Join(p.dir, e.name))
 	case !dirOnly:
 		p.chosen = filepath.Join(p.dir, e.name)
 		base := filepath.Base(p.chosen)
@@ -362,11 +380,16 @@ func (m *Model) imageRef(file string) string {
 // does nothing, and the line joins the step of the session. In vim normal mode it makes one
 // step, as in the conventional flavor.
 func (m *Model) insertImage(alt, file string) {
+	m.insertBelow("![" + alt + "](" + m.imageRef(file) + ")")
+}
+
+// insertBelow puts a line below the cursor line, as insertImage does.
+func (m *Model) insertBelow(line string) {
 	b := m.doc.buf
 	b.Clamp()
 	row, col, want := b.Row, b.Col, b.Want
 	b.PushUndo(false)
-	b.InsertLines(row+1, "!["+alt+"]("+m.imageRef(file)+")")
+	b.InsertLines(row+1, line)
 	b.Row, b.Col, b.Want = row, col, want
 	b.Refresh()
 	m.apply([]keymap.Effect{keymap.Changed()})
@@ -426,6 +449,9 @@ func (m *Model) pickerSync() {
 		p.info[path] = readInfo(path)
 	}
 	img := m.opts.Images
+	if !isImage(path) {
+		return
+	}
 	if img == nil {
 		return
 	}
@@ -462,6 +488,9 @@ func (m *Model) previewLines(g pickerGeom) []string {
 		in := p.info[path]
 		dim := theme.St(theme.Text)
 		out = append(out, " "+dim.Render(formatSize(in.size)))
+		if !isImage(path) {
+			break
+		}
 		if in.err != nil {
 			out = append(out, " "+theme.St(theme.Error).Render("cannot read the image"))
 		} else {
@@ -507,8 +536,12 @@ func (m *Model) pickerBox() string {
 		right = ui.Pad(right, g.prevW-1, lipgloss.NewStyle())
 		lines = append(lines, left+sep+right)
 	}
-	lines = append(lines, "", " "+dim.Render(ui.Trunc(pickerHint, g.inner-1)))
-	title := theme.St(theme.Fg(theme.Accent)).Bold(true).Render(pickerTitle)
+	hint, ttl := pickerHint, pickerTitle
+	if p.attach {
+		hint, ttl = attachHint, attachTitle
+	}
+	lines = append(lines, "", " "+dim.Render(ui.Trunc(hint, g.inner-1)))
+	title := theme.St(theme.Fg(theme.Accent)).Bold(true).Render(ttl)
 	return ui.Box(title, ui.PadLines(lines, g.inner, r.h-2), r.w, theme.Fg(theme.Accent))
 }
 

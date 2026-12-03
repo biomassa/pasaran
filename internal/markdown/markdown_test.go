@@ -135,6 +135,7 @@ func TestItems(t *testing.T) {
 		{2, 2, 5, Checkbox, "", 1},
 		{2, 10, 23, Link, "http://a", 0},
 		{2, 28, 38, Link, "http://b.c", 0},
+		{6, 6, 17, Image, "p.png", 0},
 		{6, 18, 27, Link, "n.md", 0},
 	}
 	if len(items) != len(want) {

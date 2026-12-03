@@ -63,7 +63,7 @@ func (m *Model) viewKey(msg tea.KeyPressMsg) {
 		// A selected item (tab) comes first. Else, while the search highlights are on,
 		// enter edits the document at the current match.
 		if it, ok := m.selectedItem(); ok {
-			if it.Kind == markdown.Link {
+			if it.Kind == markdown.Link || it.Kind == markdown.Image {
 				m.followLink(it.URL)
 			}
 		} else if s := &m.doc.buf.Search; s.Highlight && s.Cur >= 0 && s.Cur < len(s.Matches) {

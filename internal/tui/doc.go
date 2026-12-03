@@ -49,6 +49,9 @@ type doc struct {
 	noteID, newIn, noteTitle string
 	readonly                 bool   // a locked or undecrypted note
 	roLabel                  string // why it is read-only, for the pane title
+	// resID is the Joplin resource of the image viewer (image is true); its title is
+	// in noteTitle.
+	resID string
 }
 
 // isNote reports whether the document is a Joplin note.
@@ -65,6 +68,9 @@ func isImage(path string) bool    { return imageExt[strings.ToLower(filepath.Ext
 
 // title returns the text for the title of the document pane.
 func (d *doc) title() string {
+	if d.resID != "" {
+		return d.noteTitle
+	}
 	if d.isNote() {
 		if d.noteTitle == "" {
 			return "(untitled)"

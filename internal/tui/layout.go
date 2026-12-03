@@ -114,6 +114,7 @@ func (m *Model) layoutOpts(tw int) markdown.LayoutOpts {
 		Width:     tw,
 		Plain:     d.plain,
 		ImageSize: m.imageSize,
+		ImageNote: m.imageNote,
 		AsSource: func(i int) bool {
 			if editing && (m.find != nil || i == b.Row || b.SelLine(i)) {
 				return true

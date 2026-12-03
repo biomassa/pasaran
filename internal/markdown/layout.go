@@ -23,6 +23,9 @@ type LayoutOpts struct {
 	// ImageSize gives the size of an image in cells. If it is nil or not ok, the image
 	// has no rows.
 	ImageSize func(ref ImageRef) (cols, rows int, ok bool)
+	// ImageNote gives a note that shows after the text of an image reference, for
+	// example " (missing)", or "". It can be nil.
+	ImageNote func(ref ImageRef) string
 }
 
 // sourceRows makes the rows of source line i with the live styles of the source view.
@@ -171,7 +174,22 @@ func (c *Cache) UnitRows(lines [][]rune, o LayoutOpts, blocks []Block, from int)
 		return img
 	}
 	var rows []Row
-	for _, r := range c.PreviewRows(string(l), o.Width) {
+	pre := c.PreviewRows
+	if o.ImageNote != nil && hasImageMark(l) {
+		var notes map[int]string
+		for _, ref := range FindImages(string(l)) {
+			if n := o.ImageNote(ref); n != "" {
+				if notes == nil {
+					notes = map[int]string{}
+				}
+				notes[ref.Start] = n
+			}
+		}
+		if notes != nil {
+			pre = func(src string, tw int) []Row { return NotedRows(src, tw, notes) }
+		}
+	}
+	for _, r := range pre(string(l), o.Width) {
 		r.Line = from
 		rows = append(rows, r)
 	}

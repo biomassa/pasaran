@@ -39,6 +39,7 @@ type ItemKind int
 const (
 	Checkbox ItemKind = iota
 	Link
+	Image // an image reference ![alt](path); URL is the path
 )
 
 // Item is a checkbox or a link in the document. Start and End are the rune range in the

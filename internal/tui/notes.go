@@ -687,6 +687,7 @@ func (m *Model) syncDone(msg syncDoneMsg) {
 			m.status("sync: "+strconv.Itoa(rep.Uploaded)+" up · "+strconv.Itoa(rep.Downloaded)+" down · "+strconv.Itoa(rep.Conflicts)+" conflicts", false)
 		}
 	}
+	m.refreshResources(rep != nil && rep.Downloaded > 0)
 	m.reloadOpenNote()
 	if m.syncAgain {
 		m.syncAgain = false
@@ -751,6 +752,8 @@ func (m *Model) notesUpdate(msg tea.Msg) bool {
 	case watchMsg:
 		m.syncSoon(syncAfterWatch)
 		m.cmd(m.waitWatch())
+	case clipImageMsg:
+		m.pastedImage(msg)
 	case undoExpiredMsg:
 		if msg.seq == m.undoSeq {
 			m.undoID = ""

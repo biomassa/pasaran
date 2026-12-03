@@ -139,6 +139,7 @@ func inlineCells(s string, offset int, base lipgloss.Style, spans *[]span) []Cel
 			// terminal draws two, and the row wraps.
 			st := base.Foreground(theme.C(theme.Link)).Underline(true)
 			mid := strings.Index(tok, "](")
+			add(Image, a, b, tok[mid+2:len(tok)-1])
 			out = append(out, Cell{'📷', &st, offset + a}, Cell{' ', &st, offset + a})
 			if alt := tok[2:mid]; alt != "" {
 				part(a+2, a+2+utf8.RuneCountInString(alt), st)
