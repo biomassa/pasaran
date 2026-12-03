@@ -28,6 +28,7 @@ const (
 	itemsDir     = "items"
 	blobsDir     = "blobs"
 	stateFile    = "state"
+	uiFile       = "ui"
 	checkFile    = "check"
 	checkContent = "pasaran-store-v1"
 	nonceSize    = 12
@@ -328,6 +329,24 @@ func (s *Store) SaveState(v any) error {
 // was saved yet.
 func (s *Store) LoadState(v any) error {
 	raw, err := s.readSealed(stateFile)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, v)
+}
+
+// SaveUI stores v as JSON in the sealed file of the UI state: what the user had open.
+func (s *Store) SaveUI(v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return s.writeSealed(uiFile, raw)
+}
+
+// LoadUI reads the UI state into v. It returns ErrNotFound if none was saved yet.
+func (s *Store) LoadUI(v any) error {
+	raw, err := s.readSealed(uiFile)
 	if err != nil {
 		return err
 	}

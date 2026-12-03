@@ -147,6 +147,7 @@ func (m *Model) noteDoc(id string) (*doc, error) {
 	default:
 		d.buf = buffer.New(composeNote(it.Title, it.Body))
 	}
+	m.applyPos(d)
 	return d, nil
 }
 
@@ -718,6 +719,9 @@ func (m *Model) reloadOpenNote() {
 	}
 	mode := m.mode
 	row, col := d.buf.Row, d.buf.Col
+	n := len(nd.buf.Lines)
+	nd.top, nd.sub = min(d.top, n-1), d.sub // the view stays where it was
+	nd.editRow, nd.editCol = min(d.editRow, n-1), d.editCol
 	m.setDoc(nd)
 	if mode == modeEdit {
 		m.enterEdit(&[2]int{min(row, len(nd.buf.Lines)-1), col})

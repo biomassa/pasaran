@@ -168,11 +168,12 @@ type Model struct {
 	blkOK  bool
 	placed map[int]placedImage
 
-	imgTried map[string]bool  // image files that a load started for
-	imgErr   map[string]error // the images whose load failed, with the error
-	resVer   map[string]int64 // the blob_updated_time of the resource images, after a sync
-	shown    *atomic.Int64    // the time of the first View call (Unix ns), or 0: see afterFirstFrame
-	imgGen   int              // counts finished image loads, for the layout key
+	imgTried map[string]bool    // image files that a load started for
+	imgErr   map[string]error   // the images whose load failed, with the error
+	resVer   map[string]int64   // the blob_updated_time of the resource images, after a sync
+	notePos  map[string]notePos // the remembered place of each note, by id
+	shown    *atomic.Int64      // the time of the first View call (Unix ns), or 0: see afterFirstFrame
+	imgGen   int                // counts finished image loads, for the layout key
 
 	// Mouse state.
 	lastClick  clickInfo
@@ -214,6 +215,7 @@ func New(o Options) (*Model, error) {
 		imgTried:  map[string]bool{},
 		imgErr:    map[string]error{},
 		resVer:    map[string]int64{},
+		notePos:   map[string]notePos{},
 		shown:     new(atomic.Int64),
 	}
 	if o.Notes != nil {
@@ -223,6 +225,7 @@ func New(o Options) (*Model, error) {
 		m.refreshTree()
 		m.doc = blankDoc()
 		m.showTree, m.focus = true, focusTree
+		m.loadUI()
 		return m, nil
 	}
 	root, file := ".", ""
@@ -261,6 +264,7 @@ func New(o Options) (*Model, error) {
 // Cleanup returns the escape sequences that delete the images of this run from the
 // terminal. The command writes them after the program ends. It is empty without images.
 func (m *Model) Cleanup() string {
+	m.saveUI()
 	m.removeOpenDir()
 	if m.opts.Images == nil {
 		return ""
@@ -664,6 +668,10 @@ func (m *Model) cancelLoad() bool {
 
 // setDoc shows d in view mode.
 func (m *Model) setDoc(d *doc) {
+	switched := m.notesMode() && m.doc != nil && m.doc != d && m.doc.noteID != ""
+	if switched {
+		m.rememberPos(m.doc)
+	}
 	if m.mode == modeEdit && m.km != nil && m.doc != d {
 		m.km.Reset() // ends the session in the old buffer and removes the mark hook from it
 	}
@@ -678,6 +686,9 @@ func (m *Model) setDoc(d *doc) {
 	}
 	if m.notesMode() {
 		m.nt.SetOpen(d.noteID)
+	}
+	if switched {
+		m.saveUI()
 	}
 }
 

@@ -470,6 +470,28 @@ func (t *Tree) Select(id string) {
 	t.vis()
 }
 
+// Expanded returns the keys of the open notebooks (and of Trash and Conflicts) that
+// still exist, sorted.
+func (t *Tree) Expanded() []string {
+	var out []string
+	for k, on := range t.expanded {
+		if on && (t.byKey[k] != nil || k == keyTrash || k == keyConflicts) {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// SetExpanded opens the notebooks with the keys, and closes the others.
+func (t *Tree) SetExpanded(keys []string) {
+	t.expanded = map[string]bool{}
+	for _, k := range keys {
+		t.expanded[k] = true
+	}
+	t.dirty = true
+}
+
 // Expand opens a notebook.
 func (t *Tree) Expand(id string) {
 	t.expanded[id] = true
