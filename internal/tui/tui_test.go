@@ -474,6 +474,10 @@ func TestSidebarQuitAndHelp(t *testing.T) {
 	if m.help == nil {
 		t.Fatal("? did not open the help")
 	}
+	press(m, "esc", "T")
+	if m.themes == nil {
+		t.Fatal("T in the tree did not open the theme picker")
+	}
 	press(m, "esc", "q")
 	if !m.quitting {
 		t.Fatal("q did not quit")

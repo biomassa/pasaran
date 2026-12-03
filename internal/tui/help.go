@@ -56,7 +56,6 @@ var (
 		{"esc", "clear the search highlight"},
 		{"e, i", "edit"},
 		{"tab, shift+tab", "focus the notebook tree"},
-		{"T", "theme picker"},
 		{"?, F1", "this help"},
 		{"q, ctrl+q", "quit"},
 	}
@@ -136,6 +135,7 @@ var (
 		{"ctrl+e", "switch the focus between the tree and the note"},
 		{"alt+h, alt+l", "focus the tree, the note"},
 		{"ctrl+g", "switch the edit flavor"},
+		{"T", "theme picker"},
 		{"F5", "sync now"},
 		{"F1", "this help"},
 		{"ctrl+q", "quit"},

@@ -445,14 +445,16 @@ func (m *Model) key(msg tea.KeyPressMsg) {
 }
 
 // sidebarKey handles the keys that the sidebar shares with the app, while no prompt is open:
-// q quits, ? opens the help, and tab moves the focus to the document. It reports if it
-// used the key.
+// q quits, ? opens the help, T opens the theme picker, and tab moves the focus to the
+// document. It reports if it used the key.
 func (m *Model) sidebarKey(k string) bool {
 	switch k {
 	case "q":
 		m.askQuit()
 	case "?":
 		m.openHelp()
+	case "T":
+		m.openThemePicker()
 	case "tab", "shift+tab":
 		m.focusPane(focusDoc)
 	default:
