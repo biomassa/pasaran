@@ -5,9 +5,6 @@ package tui
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -20,14 +17,12 @@ import (
 	"github.com/biomassa/pasaran/internal/markdown"
 	"github.com/biomassa/pasaran/internal/notetree"
 	"github.com/biomassa/pasaran/internal/theme"
-	"github.com/biomassa/pasaran/internal/tree"
 )
 
 // Options is what the command gives to the UI.
 type Options struct {
 	Config config.Config
-	Path   string // FILE or DIR from the command line, "" for none
-	Vim    bool   // --vim: the edit flavor starts as vim
+	Vim    bool // --vim: the edit flavor starts as vim
 	// NewVim makes the vim keymap. It is nil if vim is not available.
 	NewVim func(tabWidth int) keymap.Keymap
 	// Images is nil if images are off.
@@ -37,19 +32,8 @@ type Options struct {
 	SaveSidebarWidth func(w int) error
 	SaveSidebarSort  func(mode string, desc bool) error
 	OpenURL          func(url string) error
-	// Notes, if set, makes the UI work with Joplin notes instead of files.
+	// Notes is the local copy of the Joplin notes and its sync. It is required.
 	Notes *Notes
-	// SyncLoad reads files at once, not in the background. Tests use it, because they do
-	// not run the commands that Update returns.
-	SyncLoad bool
-}
-
-// docLoadedMsg is the result of a load in the background. gen is the number of the load:
-// a result of an older load is dropped.
-type docLoadedMsg struct {
-	gen int
-	d   *doc
-	err error
 }
 
 // focusPane is the pane that gets the keys.
@@ -98,8 +82,7 @@ type Model struct {
 	opts     Options
 	cfg      config.Config
 	cache    *markdown.Cache
-	tree     *tree.Tree
-	// The Joplin notes: nt is the notebook tree, nil in file mode.
+	// The Joplin notes: nt is the notebook tree.
 	nt     *notetree.Tree
 	nb     *Notes
 	nbPick *notebookPicker
@@ -110,15 +93,11 @@ type Model struct {
 	syncing, syncAgain bool
 
 	width, height int
-	// loadGen counts the loads. onLoad is what the current load does with the document,
-	// or nil if no load is in progress.
-	loadGen  int
-	onLoad   func(*doc)
-	showTree bool
-	sidebarW int
-	focus    focusPane
-	termDark bool
-	themeGen int // counts theme changes, for the layout key
+	showTree      bool
+	sidebarW      int
+	focus         focusPane
+	termDark      bool
+	themeGen      int // counts theme changes, for the layout key
 	// wantTheme is the theme to start with or the last kept one; a reload brings it back
 	// if its file was missing. themeErr is the theme file error that the status shows,
 	// which a good reload clears.
@@ -148,7 +127,6 @@ type Model struct {
 	// Prompts, dialogs, and overlays.
 	search     *searchPrompt
 	searchHist []string
-	dlg        *dialog
 	help       *helpState
 	themes     *themePicker
 	img        *imagePicker
@@ -218,46 +196,16 @@ func New(o Options) (*Model, error) {
 		notePos:   map[string]notePos{},
 		shown:     new(atomic.Int64),
 	}
-	if o.Notes != nil {
-		m.nb = o.Notes
-		m.nt = notetree.New()
-		m.nt.SetSort(cfg.SidebarSort, cfg.SidebarSortDesc)
-		m.refreshTree()
-		m.doc = blankDoc()
-		m.showTree, m.focus = true, focusTree
-		m.loadUI()
-		return m, nil
+	if o.Notes == nil {
+		return nil, errors.New("tui: no notes")
 	}
-	root, file := ".", ""
-	if o.Path != "" {
-		st, err := os.Stat(o.Path)
-		switch {
-		case err == nil && st.IsDir():
-			root = o.Path
-		case err == nil || errors.Is(err, fs.ErrNotExist):
-			file, root = o.Path, filepath.Dir(o.Path)
-		default:
-			return nil, errors.New(errText(err))
-		}
-	}
-	root, err := filepath.Abs(root)
-	if err != nil {
-		return nil, err
-	}
-	if m.tree, err = tree.New(root, cfg.ShowHidden); err != nil {
-		return nil, err
-	}
-	m.tree.SetSort(cfg.SidebarSort, cfg.SidebarSortDesc)
-	if file == "" {
-		m.doc = blankDoc()
-		m.showTree, m.focus = true, focusTree
-		return m, nil
-	}
-	if err := checkFile(file); err != nil {
-		return nil, err
-	}
+	m.nb = o.Notes
+	m.nt = notetree.New()
+	m.nt.SetSort(cfg.SidebarSort, cfg.SidebarSortDesc)
+	m.refreshTree()
 	m.doc = blankDoc()
-	m.loadThen(file, m.setDoc)
+	m.showTree, m.focus = true, focusTree
+	m.loadUI()
 	return m, nil
 }
 
@@ -277,7 +225,7 @@ func (m *Model) Init() tea.Cmd {
 	if err := theme.LoadErr(); err != nil {
 		m.setThemeErr(err)
 	}
-	cmds := append(m.cmds, tea.RequestBackgroundColor) // the load of the start file
+	cmds := append(m.cmds, tea.RequestBackgroundColor)
 	cmds = append(cmds, m.notesInit()...)
 	m.cmds = nil
 	return tea.Batch(cmds...)
@@ -366,8 +314,6 @@ func (m *Model) update(msg tea.Msg) {
 		m.mouseWheel(msg.Mouse())
 	case tea.KeyPressMsg:
 		m.key(msg)
-	case docLoadedMsg:
-		m.loaded(msg)
 	}
 }
 
@@ -415,17 +361,10 @@ func (m *Model) promptOpen() bool {
 	return false
 }
 
-// key routes a key press. The order: dialog, quit, overlays, prompts, global keys, the pane.
+// key routes a key press. The order: quit, overlays, prompts, global keys, the pane.
 func (m *Model) key(msg tea.KeyPressMsg) {
 	k := msg.String()
 	m.vsel = viewSel{} // any key ends the selection of the view, and then does its own action
-	if k == "esc" && m.cancelLoad() {
-		return
-	}
-	if m.dlg != nil {
-		m.dialogKey(k)
-		return
-	}
 	if m.menu != nil {
 		if k != "ctrl+q" {
 			m.menuKey(msg)
@@ -441,7 +380,7 @@ func (m *Model) key(msg tea.KeyPressMsg) {
 			return
 		}
 	}
-	if k == "f5" && m.notesMode() {
+	if k == "f5" {
 		m.startSync()
 		return
 	}
@@ -525,7 +464,7 @@ func (m *Model) sidebarKey(k string) bool {
 // paste handles pasted text and a clipboard answer.
 func (m *Model) paste(text string) {
 	switch {
-	case m.dlg != nil || m.themes != nil || m.help != nil:
+	case m.themes != nil || m.help != nil:
 	case m.img != nil:
 		m.pickerPaste(text)
 	case m.search != nil:
@@ -561,15 +500,7 @@ func oneLine(s string) string {
 
 // toggleTree shows or hides the sidebar. Showing it does not move the focus. Hiding it
 // while it has the focus moves the focus to the document.
-func (m *Model) toggleTree() {
-	if m.notesMode() {
-		return // the notebook tree is always visible
-	}
-	m.showTree = !m.showTree
-	if !m.showTree && m.focus == focusTree {
-		m.focus = focusDoc
-	}
-}
+func (m *Model) toggleTree() {} // the notebook tree is always visible
 
 // focusPane moves the focus. A hidden sidebar shows up when it gets the focus.
 func (m *Model) focusPane(p focusPane) {
@@ -580,95 +511,11 @@ func (m *Model) focusPane(p focusPane) {
 }
 
 // treeKey sends a key to the sidebar and runs its action.
-func (m *Model) treeKey(msg tea.KeyPressMsg) {
-	if m.notesMode() {
-		m.noteTreeKey(msg)
-		return
-	}
-	act, cmd := m.tree.HandleKey(msg)
-	m.cmd(cmd)
-	m.treeAction(act)
-}
-
-// treeAction runs the result of a key or a click in the sidebar.
-func (m *Model) treeAction(a tree.Action) {
-	switch a.Kind {
-	case tree.Open:
-		m.openFromTree(a.Path)
-	case tree.Status:
-		m.status(a.Text, false)
-	case tree.Error:
-		m.status(a.Text, true)
-	case tree.SortChanged:
-		m.cfg.SidebarSort, m.cfg.SidebarSortDesc = a.Text, a.Desc
-		save := m.opts.SaveSidebarSort
-		if save == nil {
-			save = config.SaveSidebarSort
-		}
-		mode, desc := a.Text, a.Desc
-		m.cmd(func() tea.Msg { return sortSavedMsg{err: save(mode, desc)} })
-	}
-}
-
-// openFromTree opens a file of the sidebar. The focus moves to the document if it opens.
-func (m *Model) openFromTree(path string) {
-	m.loadThen(path, func(d *doc) {
-		m.guard(func() {
-			m.setDoc(d)
-			m.focus = focusDoc
-		})
-	})
-}
-
-// ---- documents ----
-
-// loadThen reads a file in the background and then gives the document to then. While
-// the file loads, the status line shows "loading NAME…" and the pane keeps the document
-// that it shows. A new load or esc cancels the load. An error goes to the status line.
-func (m *Model) loadThen(path string, then func(*doc)) {
-	m.loadGen++
-	gen := m.loadGen
-	m.onLoad = then
-	m.msg, m.msgErr = "loading "+filepath.Base(path)+"…", false
-	m.msgSeq++ // the message stays until the load ends
-	load := func() tea.Msg {
-		d, err := loadDoc(path)
-		return docLoadedMsg{gen: gen, d: d, err: err}
-	}
-	if m.opts.SyncLoad {
-		m.loaded(load().(docLoadedMsg))
-		return
-	}
-	m.cmd(load)
-}
-
-// loaded takes the result of a load. A result of a canceled or an older load is dropped.
-func (m *Model) loaded(msg docLoadedMsg) {
-	if msg.gen != m.loadGen || m.onLoad == nil {
-		return
-	}
-	then := m.onLoad
-	m.onLoad, m.msg = nil, ""
-	if msg.err != nil {
-		m.status(msg.err.Error(), true)
-		return
-	}
-	then(msg.d)
-}
-
-// cancelLoad stops the load in progress. It reports whether a load was in progress.
-func (m *Model) cancelLoad() bool {
-	if m.onLoad == nil {
-		return false
-	}
-	m.loadGen++
-	m.onLoad, m.msg = nil, ""
-	return true
-}
+func (m *Model) treeKey(msg tea.KeyPressMsg) { m.noteTreeKey(msg) }
 
 // setDoc shows d in view mode.
 func (m *Model) setDoc(d *doc) {
-	switched := m.notesMode() && m.doc != nil && m.doc != d && m.doc.noteID != ""
+	switched := m.doc != nil && m.doc != d && m.doc.noteID != ""
 	if switched {
 		m.rememberPos(m.doc)
 	}
@@ -681,29 +528,16 @@ func (m *Model) setDoc(d *doc) {
 	m.find, m.search = nil, nil
 	m.itemSel, m.srchPos = -1, false
 	m.follow = false
-	if d.abs != "" && m.tree != nil {
-		m.tree.SetOpen(d.abs)
-	}
-	if m.notesMode() {
-		m.nt.SetOpen(d.noteID)
-	}
+	m.nt.SetOpen(d.noteID)
 	if switched {
 		m.saveUI()
 	}
 }
 
-// guard runs then now, or after the user decided about unsaved changes.
+// guard saves the open note, then runs then. Notes save by themselves, so nothing asks.
+// If the save fails, then does not run.
 func (m *Model) guard(then func()) {
-	if m.notesMode() {
-		// Notes save by themselves: save now instead of asking.
-		if m.doc.isNote() && !m.saveNote() {
-			return
-		}
-		then()
-		return
-	}
-	if m.doc.buf.Dirty() {
-		m.dlg = &dialog{then: then}
+	if m.doc.isNote() && !m.saveNote() {
 		return
 	}
 	then()
@@ -719,7 +553,7 @@ func (m *Model) quit() {
 
 // pushHistory remembers the open document for the back key.
 func (m *Model) pushHistory() {
-	if m.doc.path == "" && !m.doc.buf.Dirty() && m.doc.buf.Text() == "" {
+	if !m.doc.isNote() && !m.doc.image {
 		return
 	}
 	m.hist = append(m.hist, m.doc)
@@ -753,57 +587,16 @@ func (m *Model) back() {
 	})
 }
 
-// save writes the document to its file. It reports whether it wrote.
-func (m *Model) save() bool {
-	if m.notesMode() {
-		return m.saveNote()
-	}
-	d := m.doc
-	if d.path == "" {
-		m.status("no file name", true)
-		return false
-	}
-	return m.write(d.path)
-}
-
-// saveAs writes the document to path. The document then belongs to that path.
-func (m *Model) saveAs(path string) bool {
-	if path == "" {
-		return m.save()
-	}
-	return m.write(path)
-}
-
-func (m *Model) write(path string) bool {
-	d := m.doc
-	if d.image {
-		return false
-	}
-	if err := writeFile(path, d.encode()); err != nil {
-		m.status("could not save "+path+": "+errText(err), true)
-		return false
-	}
-	if abs, err := filepath.Abs(path); err == nil {
-		d.abs = abs
-	}
-	d.path, d.exists = path, true
-	d.plain = !isMarkdown(path)
-	d.buf.MarkSaved()
-	m.tree.Refresh()
-	m.tree.SetOpen(d.abs)
-	m.status("saved "+path, false)
-	return true
-}
+// save saves the note. It reports whether the note is saved.
+func (m *Model) save() bool { return m.saveNote() }
 
 // ---- links ----
 
 // followLink opens the target of a link.
 func (m *Model) followLink(url string) {
-	if m.notesMode() {
-		if id, ok := resourceID(url); ok {
-			m.followJoplinLink(id)
-			return
-		}
+	if id, ok := resourceID(url); ok {
+		m.followJoplinLink(id)
+		return
 	}
 	if hasScheme(url) {
 		open := m.opts.OpenURL
@@ -827,32 +620,7 @@ func (m *Model) followLink(url string) {
 		}
 		return
 	}
-	path := unescape(file)
-	if !filepath.IsAbs(path) {
-		dir := "."
-		if d.abs != "" {
-			dir = filepath.Dir(d.abs)
-		}
-		path = filepath.Join(dir, path)
-	}
-	st, err := os.Stat(path)
-	if err != nil || st.IsDir() {
-		m.status("no such file: "+file, true)
-		return
-	}
-	m.loadThen(path, func(nd *doc) {
-		m.guard(func() {
-			m.pushHistory()
-			m.setDoc(nd)
-			if anchor != "" {
-				if line := markdown.FindHeading(nd.buf.Lines, anchor); line >= 0 {
-					m.reveal = revealReq{line: line, top: true, active: true}
-				} else {
-					m.status("no heading: #"+anchor, true)
-				}
-			}
-		})
-	})
+	m.status("no such file: "+file, true)
 }
 
 // ---- keymap ----
@@ -902,15 +670,7 @@ func (m *Model) enterEdit(at *[2]int) {
 		m.status("this note is locked in Joplin: read-only", true)
 		return
 	}
-	if d.path == "" && !d.isNote() { // a document without a file has no edit mode
-		return
-	}
-	if d.image {
-		m.status("image files open in view mode only", true)
-		return
-	}
-	if d.big {
-		m.status(filepath.Base(d.path)+" is over "+sizeText(maxEditSize)+": view mode only", true)
+	if !d.isNote() { // the empty pane and the image viewer have no edit mode
 		return
 	}
 	m.mode = modeEdit
@@ -935,7 +695,7 @@ func (m *Model) leaveEdit() {
 		return
 	}
 	d := m.doc
-	if m.notesMode() && !m.saveNote() {
+	if !m.saveNote() {
 		return
 	}
 	top := m.topLine()
@@ -957,27 +717,19 @@ func (m *Model) apply(effects []keymap.Effect) {
 		case keymap.KindSetClipboard:
 			m.cmd(tea.SetClipboard(e.Text))
 		case keymap.KindReadClipboard:
-			if m.notesMode() && !m.vimFlavor && m.mode == modeEdit {
+			if !m.vimFlavor && m.mode == modeEdit {
 				m.cmd(m.pasteImageCmd()) // an image in the clipboard goes in as an attachment
 			} else {
 				m.cmd(tea.ReadClipboard)
 			}
 		case keymap.KindSave:
-			if m.notesMode() && m.mode == modeEdit {
+			if m.mode == modeEdit {
 				m.leaveEdit() // saves, then view mode
 			} else {
 				m.save()
 			}
-		case keymap.KindSaveAs:
-			m.saveAs(e.Path)
 		case keymap.KindQuit:
-			if m.notesMode() {
-				m.askQuit()
-			} else if m.doc.buf.Dirty() {
-				m.status("unsaved changes · :q! discards · :wq saves", true)
-			} else {
-				m.quit()
-			}
+			m.askQuit()
 		case keymap.KindForceQuit:
 			m.quit()
 		case keymap.KindSaveQuit:
@@ -986,8 +738,6 @@ func (m *Model) apply(effects []keymap.Effect) {
 			}
 		case keymap.KindExitToView:
 			m.leaveEdit()
-		case keymap.KindEditFile:
-			m.editFile(e.Path)
 		case keymap.KindSwitchFlavor:
 			m.switchFlavor()
 		case keymap.KindOpenImagePicker:
@@ -1001,19 +751,6 @@ func (m *Model) apply(effects []keymap.Effect) {
 			}
 		}
 	}
-}
-
-// editFile opens a file for the vim :e command. Edit mode stays on.
-func (m *Model) editFile(path string) {
-	if path == "" {
-		return
-	}
-	m.loadThen(path, func(d *doc) {
-		m.guard(func() {
-			m.setDoc(d)
-			m.enterEdit(nil)
-		})
-	})
 }
 
 // openFind opens the find and replace box of the conventional edit mode.
@@ -1039,11 +776,7 @@ func (m *Model) editKey(msg tea.KeyPressMsg) {
 	}
 	k := msg.String()
 	if k == "ctrl+s" && m.vimFlavor && m.normal() {
-		if m.notesMode() {
-			m.leaveEdit()
-		} else {
-			m.save()
-		}
+		m.leaveEdit()
 		return
 	}
 	m.apply(m.km.Handle(b, keymap.Key{Name: k, Text: msg.Text}, m.bodyW(), m.textH()))

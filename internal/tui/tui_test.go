@@ -15,6 +15,8 @@ import (
 
 	"github.com/biomassa/pasaran/internal/buffer"
 	"github.com/biomassa/pasaran/internal/config"
+	"github.com/biomassa/pasaran/internal/joplin/notes"
+	"github.com/biomassa/pasaran/internal/joplin/store"
 	"github.com/biomassa/pasaran/internal/keymap"
 	"github.com/biomassa/pasaran/internal/kitty"
 )
@@ -60,28 +62,62 @@ func keyOf(s string) tea.KeyPressMsg {
 	return k
 }
 
-// testModel opens path in a model of 80x24 cells. The config goes to a temporary directory.
+// testModel opens the text of the file at path as a note, in a model of 140x24 cells.
+// The note is in a fresh store without a sync folder. An empty path opens no note, and
+// the tree has the focus.
 func testModel(t *testing.T, path string) *Model {
 	t.Helper()
-	m := testModelSize(t, path, 140, 24)
-	return m
+	return testModelSize(t, path, 140, 24)
 }
 
 // testModelSize is testModel with a screen size.
-func testModelSize(t *testing.T, path string, w, h int) *Model {
+func testModelSize(t testing.TB, path string, w, h int) *Model {
+	t.Helper()
+	return testModelOpts(t, path, w, h, nil)
+}
+
+// testModelOpts is testModelSize with a function that changes the options.
+func testModelOpts(t testing.TB, path string, w, h int, opt func(*Options)) *Model {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	m, err := New(Options{
-		Config:           config.Defaults(),
-		Path:             path,
-		SaveTheme:        func(string) error { return nil },
-		SaveSidebarWidth: func(int) error { return nil },
-		OpenURL:          func(string) error { return nil },
-		SyncLoad:         true,
-	})
+	st, err := store.Create(t.TempDir(), "pw")
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { st.Close() })
+	repo, err := notes.Open(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nb, _ := repo.CreateFolder("", "nb")
+	o := Options{
+		Config:           config.Defaults(),
+		SaveTheme:        func(string) error { return nil },
+		SaveSidebarWidth: func(int) error { return nil },
+		SaveSidebarSort:  func(string, bool) error { return nil },
+		OpenURL:          func(string) error { return nil },
+		Notes:            &Notes{Repo: repo},
+	}
+	if opt != nil {
+		opt(&o)
+	}
+	m, err := New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	if path == "" {
+		return m
+	}
+	data, _ := os.ReadFile(path)
+	text := strings.TrimSuffix(string(data), "\n")
+	n, err := repo.CreateNote(nb.ID(), "t", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.refreshTree()
+	m.setDoc(&doc{noteID: n.ID(), noteTitle: "t", buf: buffer.New(text)})
+	m.focus = focusDoc
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return m
 }
@@ -135,126 +171,6 @@ func TestKeyNames(t *testing.T) {
 		if !sidebarKeys[name] {
 			t.Errorf("%s is not a sidebar key", name)
 		}
-	}
-}
-
-func TestOpenSaveRoundTrip(t *testing.T) {
-	// CRLF, no trailing newline, mode 0600.
-	p := writeTemp(t, "a.md", "- [ ] one\r\n- [ ] two\r\ntail", 0o600)
-	if err := os.Chmod(p, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	m := testModel(t, p)
-	if m.doc.buf.Dirty() || !m.doc.crlf || m.doc.finalNL {
-		t.Fatalf("after open: dirty=%v crlf=%v finalNL=%v", m.doc.buf.Dirty(), m.doc.crlf, m.doc.finalNL)
-	}
-	press(m, "]", "space") // select the first checkbox, toggle it
-	if !m.doc.buf.Dirty() {
-		t.Fatal("the toggle did not modify the document")
-	}
-	press(m, "ctrl+s")
-	got, _ := os.ReadFile(p)
-	if string(got) != "- [x] one\r\n- [ ] two\r\ntail" {
-		t.Fatalf("saved %q", got)
-	}
-	if st, _ := os.Stat(p); st.Mode().Perm() != 0o600 {
-		t.Errorf("mode %v, want 0600", st.Mode().Perm())
-	}
-	if m.msg != "saved "+p {
-		t.Errorf("message %q", m.msg)
-	}
-	// LF with a trailing newline.
-	q := writeTemp(t, "b.md", "x\ny\n", 0o644)
-	m = testModel(t, q)
-	press(m, "e")
-	typeText(m, "z")
-	press(m, "ctrl+s")
-	got, _ = os.ReadFile(q)
-	if string(got) != "zx\ny\n" {
-		t.Fatalf("saved %q", got)
-	}
-	// No temporary file stays behind.
-	ents, _ := os.ReadDir(filepath.Dir(q))
-	if len(ents) != 1 {
-		t.Errorf("directory has %d entries", len(ents))
-	}
-}
-
-func TestNewFile(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "new.md")
-	m := testModel(t, p)
-	press(m, "e")
-	typeText(m, "hi")
-	press(m, "ctrl+s")
-	got, err := os.ReadFile(p)
-	if err != nil || string(got) != "hi\n" {
-		t.Fatalf("saved %q, %v", got, err)
-	}
-	if st, _ := os.Stat(p); st.Mode().Perm() != 0o644 {
-		t.Errorf("mode %v, want 0644", st.Mode().Perm())
-	}
-}
-
-func TestBinaryFile(t *testing.T) {
-	bin := writeTemp(t, "x.bin", "ab\x00cd", 0o644)
-	md := writeTemp(t, "a.md", "text\n", 0o644)
-	m := testModel(t, md)
-	m.openFromTree(bin)
-	if m.msg != "binary file: x.bin" || !m.msgErr {
-		t.Errorf("message %q", m.msg)
-	}
-	if m.doc.path != md {
-		t.Error("a binary file replaced the document")
-	}
-	if _, err := loadDoc(bin); err == nil {
-		t.Error("loadDoc accepted a binary file")
-	}
-}
-
-func TestUnsavedDialog(t *testing.T) {
-	p := writeTemp(t, "a.md", "- [ ] one\n", 0o644)
-	m := testModel(t, p)
-	press(m, "]", "space", "q")
-	if m.dlg == nil {
-		t.Fatal("no dialog")
-	}
-	if line := ansi.Strip(m.statusLine()); !strings.Contains(line, "Save changes to a.md?") || !strings.Contains(line, "s save · d discard · esc cancel") {
-		t.Errorf("status line %q", line)
-	}
-	press(m, "esc")
-	if m.dlg != nil || m.quitting {
-		t.Fatal("esc did not cancel")
-	}
-	press(m, "q", "d")
-	if !m.quitting {
-		t.Fatal("d did not quit")
-	}
-	if got, _ := os.ReadFile(p); string(got) != "- [ ] one\n" {
-		t.Errorf("discard wrote the file: %q", got)
-	}
-	m = testModel(t, p)
-	press(m, "]", "space", "ctrl+q", "s")
-	if !m.quitting {
-		t.Fatal("s did not quit")
-	}
-	if got, _ := os.ReadFile(p); string(got) != "- [x] one\n" {
-		t.Errorf("save: %q", got)
-	}
-}
-
-func TestOpenAnotherFileAsks(t *testing.T) {
-	a := writeTemp(t, "a.md", "- [ ] one\n", 0o644)
-	b := writeTemp(t, "b.md", "other\n", 0o644)
-	m := testModel(t, a)
-	press(m, "]", "space")
-	m.openFromTree(b)
-	if m.dlg == nil || m.doc.path != a {
-		t.Fatal("no dialog before the switch")
-	}
-	press(m, "d")
-	if m.doc.path != b {
-		t.Fatalf("open after discard: %q", m.doc.path)
 	}
 }
 
@@ -399,56 +315,6 @@ func TestItemsTabAndToggle(t *testing.T) {
 	}
 }
 
-func TestSidebarKeys(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "a.md")
-	os.WriteFile(p, []byte("x\n"), 0o644)
-	m := testModel(t, p)
-	if m.showTree || m.focus != focusDoc {
-		t.Fatal("start with a file: the sidebar must be hidden")
-	}
-	for _, name := range []string{"ctrl+`", "ctrl+space", "ctrl+@"} {
-		m.showTree = false
-		m.Update(keyOfNamed(name))
-		if !m.showTree || m.focus != focusDoc {
-			t.Errorf("%s: show=%v focus=%v", name, m.showTree, m.focus)
-		}
-	}
-	press(m, "alt+h")
-	if m.focus != focusTree {
-		t.Fatal("alt+h")
-	}
-	m.Update(keyOfNamed("ctrl+`")) // hide while focused
-	if m.showTree || m.focus != focusDoc {
-		t.Errorf("hide: show=%v focus=%v", m.showTree, m.focus)
-	}
-	press(m, "ctrl+e") // shows and focuses the sidebar
-	if m.focus != focusTree || !m.showTree {
-		t.Errorf("ctrl+e: focus=%v", m.focus)
-	}
-	press(m, "ctrl+e")
-	if m.focus != focusDoc {
-		t.Error("ctrl+e back")
-	}
-	press(m, "alt+l")
-	if m.focus != focusDoc {
-		t.Error("alt+l")
-	}
-	// The sidebar shows the directory of the file, and the screen has both panes.
-	m.focusPane(focusTree)
-	if s := screenText(m); !strings.Contains(s, "a.md") {
-		t.Errorf("screen:\n%s", s)
-	}
-	// A key in the sidebar goes to the tree, not to the document: "/" opens the filter.
-	press(m, "/")
-	if _, on := m.tree.Prompt(); !on {
-		t.Error("the tree filter did not open")
-	}
-	if !strings.Contains(ansi.Strip(m.statusLine()), "/") {
-		t.Error("status line does not show the tree prompt")
-	}
-}
-
 // keyOfNamed makes the key press of a sidebar toggle name.
 func keyOfNamed(name string) tea.KeyPressMsg {
 	switch name {
@@ -458,59 +324,6 @@ func keyOfNamed(name string) tea.KeyPressMsg {
 		return tea.KeyPressMsg{Code: '@', Mod: tea.ModCtrl}
 	}
 	return tea.KeyPressMsg{Code: '`', Mod: tea.ModCtrl}
-}
-
-func TestStartWithDirectory(t *testing.T) {
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "a.md"), []byte("x\n"), 0o644)
-	m := testModel(t, dir)
-	if !m.showTree || m.focus != focusTree {
-		t.Fatal("a directory start shows the sidebar with the focus")
-	}
-	s := screenText(m)
-	if !strings.Contains(s, emptyHint) || !strings.Contains(s, "[new]") {
-		t.Errorf("screen:\n%s", s)
-	}
-}
-
-func TestLinkFollowAndBack(t *testing.T) {
-	dir := t.TempDir()
-	a := filepath.Join(dir, "a.md")
-	b := filepath.Join(dir, "b.md")
-	var sb strings.Builder
-	sb.WriteString("# B\n")
-	for i := 0; i < 40; i++ {
-		sb.WriteString("filler\n")
-	}
-	sb.WriteString("## Second Part\n\nend\n")
-	os.WriteFile(a, []byte("[go](b.md#second-part)\n\n[web](https://example.com)\n\n[here](#top)\n\n# Top\n"), 0o644)
-	os.WriteFile(b, []byte(sb.String()), 0o644)
-	var opened string
-	m := testModel(t, a)
-	m.opts.OpenURL = func(u string) error { opened = u; return nil }
-	press(m, "]", "enter")
-	if m.doc.path != b {
-		t.Fatalf("doc is %q", m.doc.path)
-	}
-	if !onScreen(m, 41) {
-		t.Errorf("the heading line 41 is not in view (top line %d)", m.topLine())
-	}
-	press(m, "backspace")
-	if m.doc.path != a || m.topLine() != 0 {
-		t.Fatalf("back: %q top line %d", m.doc.path, m.topLine())
-	}
-	press(m, "]", "]", "enter")
-	if opened != "https://example.com" || m.msg != "opened https://example.com" {
-		t.Errorf("opened %q, message %q", opened, m.msg)
-	}
-	press(m, "]", "enter") // #top in the same document
-	if m.doc.path != a || m.msg == "no heading: #top" {
-		t.Errorf("anchor: %q", m.msg)
-	}
-	press(m, "backspace")
-	if m.msg != "no previous document" {
-		t.Errorf("message %q", m.msg)
-	}
 }
 
 // fakeVim is a keymap that stands for the vim engine in the tests.
@@ -665,23 +478,6 @@ func TestSidebarQuitAndHelp(t *testing.T) {
 	if !m.quitting {
 		t.Fatal("q did not quit")
 	}
-	// With unsaved changes, q asks first.
-	m = testModel(t, writeTemp(t, "b.md", "- [ ] one\n", 0o644))
-	press(m, "]", "space", "ctrl+e", "q")
-	if m.dlg == nil || m.quitting {
-		t.Fatal("q must open the unsaved dialog")
-	}
-}
-
-func TestSidebarPromptKeepsText(t *testing.T) {
-	m := sidebarModel(t)
-	press(m, "/", "q", "?", "s", "tab")
-	if m.quitting || m.help != nil || m.focus != focusTree {
-		t.Fatal("the keys left the prompt")
-	}
-	if got, _ := m.tree.Prompt(); !strings.Contains(got, "q?s") {
-		t.Fatalf("prompt %q", got)
-	}
 }
 
 func TestSidebarTab(t *testing.T) {
@@ -697,38 +493,6 @@ func TestSidebarTab(t *testing.T) {
 	press(m, "tab") // in view mode, tab goes back to the sidebar
 	if m.focus != focusTree {
 		t.Fatal("tab in the document did not focus the sidebar")
-	}
-}
-
-func TestSidebarSortSaved(t *testing.T) {
-	var mode string
-	var desc bool
-	m := sidebarModel(t)
-	m.opts.SaveSidebarSort = func(s string, d bool) error { mode, desc = s, d; return nil }
-	m.update(keyOf("s")) // update keeps the queued commands
-	for _, c := range m.cmds {
-		c()
-	}
-	if mode != "time" || !desc || m.cfg.SidebarSort != "time" {
-		t.Fatalf("saved %q %v", mode, desc)
-	}
-	if m.tree.SortLabel() != "time ↓" {
-		t.Fatal(m.tree.SortLabel())
-	}
-	// The sort is in the bottom border of the sidebar.
-	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
-	if bottom := lines[len(lines)-2]; !strings.Contains(bottom, " time ↓ ───┴") {
-		t.Fatalf("bottom %q", bottom)
-	}
-}
-
-func TestSidebarHints(t *testing.T) {
-	m := sidebarModel(t)
-	if got := m.tree.Hints(); got != "↑↓ move · space open · / filter · s sort · tab document · ? help" {
-		t.Fatal(got)
-	}
-	if viewHints != "e edit · / search · ] links · T theme · tab sidebar · ? help · q quit" {
-		t.Fatal(viewHints)
 	}
 }
 
@@ -781,13 +545,10 @@ func TestImageRows(t *testing.T) {
 	png.Encode(f, img)
 	f.Close()
 	md := filepath.Join(dir, "a.md")
-	os.WriteFile(md, []byte("before\n\n![pic](p.png)\n\nafter ![x](https://e.com/x.png)\n"), 0o644)
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	mgr := kitty.NewManager(8, 16)
-	m, err := New(Options{Config: config.Defaults(), Path: md, Images: mgr, SyncLoad: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	abs := strings.ReplaceAll(filepath.Join(dir, "p.png"), " ", "%20")
+	os.WriteFile(md, []byte("before\n\n![pic]("+abs+")\n\nafter ![x](https://e.com/x.png)\n"), 0o644)
+	m := testModelSize(t, md, 60, 20)
+	m.opts.Images = kitty.NewManager(8, 16) // after the helper, which drops the commands
 	_, load := m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
 	if !strings.Contains(screenText(m), "📷 pic") {
 		t.Errorf("a loading image shows the alt text:\n%s", screenText(m))
@@ -822,30 +583,6 @@ func TestImageRows(t *testing.T) {
 	}
 }
 
-func TestImageViewer(t *testing.T) {
-	dir := t.TempDir()
-	img := image.NewRGBA(image.Rect(0, 0, 800, 1600))
-	p := filepath.Join(dir, "p.png")
-	f, _ := os.Create(p)
-	png.Encode(f, img)
-	f.Close()
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	mgr := kitty.NewManager(8, 16)
-	m, err := New(Options{Config: config.Defaults(), Path: p, Images: mgr, SyncLoad: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, load := m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
-	m.Update(load())
-	if len(m.rows) != m.textH() || !m.doc.image {
-		t.Errorf("rows %d, text height %d", len(m.rows), m.textH())
-	}
-	press(m, "e")
-	if m.mode != modeView {
-		t.Error("an image opened in edit mode")
-	}
-}
-
 func TestBorderDragSavesWidth(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "a.md"), []byte("x\n"), 0o644)
@@ -875,25 +612,15 @@ func TestViewClickOnCheckbox(t *testing.T) {
 	p := writeTemp(t, "a.md", "- [ ] one\n", 0o644)
 	m := testModel(t, p)
 	// The checkbox cell: border, margin, then the marker.
-	x, y := 1+1+1+0, 1 // border, margin, indent
+	x, y := m.docRect().x+1+1+1+0, 2 // border, margin, indent; the border, the empty line
 	clickAt(m, x, y)
 	if got := string(m.doc.buf.Lines[0]); got != "- [x] one" {
 		t.Errorf("line %q", got)
 	}
 }
 
-func TestPlainFile(t *testing.T) {
-	p := writeTemp(t, "a.txt", "# not a heading\n**plain**\n", 0o644)
-	m := testModel(t, p)
-	s := screenText(m)
-	if !strings.Contains(s, "# not a heading") || !strings.Contains(s, "**plain**") {
-		t.Errorf("screen:\n%s", s)
-	}
-}
-
 func TestEmptyPaneHasNoEdit(t *testing.T) {
-	dir := t.TempDir()
-	m := testModel(t, dir)
+	m := testModel(t, "")
 	m.focus = focusDoc
 	press(m, "e", "i")
 	if m.mode != modeView {
@@ -903,12 +630,6 @@ func TestEmptyPaneHasNoEdit(t *testing.T) {
 	clickAt(m, 60, 3)
 	if m.mode != modeView {
 		t.Fatal("double-click opened edit mode")
-	}
-	// A missing file on the command line still opens as a new, editable document.
-	m = testModel(t, filepath.Join(dir, "new.md"))
-	press(m, "e")
-	if m.mode != modeEdit {
-		t.Fatal("a new file must be editable")
 	}
 }
 
@@ -923,7 +644,7 @@ func TestNoSearchPatternMessage(t *testing.T) {
 func TestDoubleClickOnCheckbox(t *testing.T) {
 	p := writeTemp(t, "a.md", "- [ ] one\n- [ ] two\n", 0o644)
 	m := testModel(t, p)
-	click := func(y int) { clickAt(m, 3, y) }
+	click := func(y int) { clickAt(m, m.docRect().x+3, y+1) } // y+1: the empty line
 	click(1)
 	click(1)
 	if got := m.doc.buf.Text(); got != "- [ ] one\n- [ ] two" || m.doc.buf.Dirty() {
@@ -951,16 +672,21 @@ func TestDoubleClickOnCheckbox(t *testing.T) {
 }
 
 func TestDoubleClickOnLink(t *testing.T) {
-	dir := t.TempDir()
-	a := filepath.Join(dir, "a.md")
-	b := filepath.Join(dir, "b.md")
-	os.WriteFile(a, []byte("[go](b.md)\n"), 0o644)
-	os.WriteFile(b, []byte("text\n"), 0o644)
-	m := testModel(t, a)
-	clickAt(m, 3, 1)
-	clickAt(m, 3, 1)
-	if m.doc.path != b || m.mode != modeView {
-		t.Errorf("doc %q mode %v", m.doc.path, m.mode)
+	m := testModel(t, "")
+	m.nb.Repo.Mu.Lock()
+	nb, _ := m.nb.Repo.CreateFolder("", "x")
+	b, _ := m.nb.Repo.CreateNote(nb.ID(), "b", "text")
+	a, _ := m.nb.Repo.CreateNote(nb.ID(), "a", "")
+	m.nb.Repo.Mu.Unlock()
+	m.refreshTree()
+	m.setDoc(&doc{noteID: a.ID(), buf: buffer.New("[go](:/" + b.ID() + ")")})
+	m.focus = focusDoc
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 24})
+	x := m.docRect().x + 3
+	clickAt(m, x, 2)
+	clickAt(m, x, 2)
+	if m.doc.noteID != b.ID() || m.mode != modeView {
+		t.Errorf("doc %q mode %v", m.doc.noteID, m.mode)
 	}
 }
 
@@ -970,16 +696,17 @@ func TestVimMouseDrag(t *testing.T) {
 	m := testModel(t, p)
 	m.opts.NewVim = func(int) keymap.Keymap { return fv }
 	press(m, "ctrl+g", "e")
-	m.Update(tea.MouseClickMsg{X: 4, Y: 1, Button: tea.MouseLeft})
+	dx := m.docRect().x
+	m.Update(tea.MouseClickMsg{X: dx + 4, Y: 2, Button: tea.MouseLeft})
 	if fv.visualOn || m.doc.buf.SelOn {
 		t.Fatal("a click must not select")
 	}
-	m.Update(tea.MouseMotionMsg{X: 7, Y: 1, Button: tea.MouseLeft})
+	m.Update(tea.MouseMotionMsg{X: dx + 7, Y: 2, Button: tea.MouseLeft})
 	if !fv.visualOn || fv.visual != [2]int{0, m.doc.buf.SelCol} || m.doc.buf.SelCol == m.doc.buf.Col {
 		t.Fatalf("visual %v on %v, anchor %d cursor %d", fv.visual, fv.visualOn, m.doc.buf.SelCol, m.doc.buf.Col)
 	}
-	m.Update(tea.MouseReleaseMsg{X: 7, Y: 1, Button: tea.MouseLeft})
-	m.Update(tea.MouseClickMsg{X: 5, Y: 1, Button: tea.MouseLeft})
+	m.Update(tea.MouseReleaseMsg{X: dx + 7, Y: 2, Button: tea.MouseLeft})
+	m.Update(tea.MouseClickMsg{X: dx + 5, Y: 2, Button: tea.MouseLeft})
 	if fv.visualOn {
 		t.Error("a click must leave visual mode")
 	}
@@ -999,9 +726,6 @@ func onScreen(m *Model, line int) bool {
 // hidden. ] and [ select the checkboxes and the links.
 func TestViewTabFocusesSidebar(t *testing.T) {
 	m := testModel(t, writeTemp(t, "a.md", "- [ ] one\n", 0o644))
-	if m.showTree {
-		t.Fatal("the sidebar must start hidden with a file")
-	}
 	press(m, "tab")
 	if !m.showTree || m.focus != focusTree {
 		t.Fatalf("tab: show %v focus %v", m.showTree, m.focus)

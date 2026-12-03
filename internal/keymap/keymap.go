@@ -36,12 +36,10 @@ const (
 	KindSetClipboard                // write Text to the system clipboard
 	KindReadClipboard               // read the system clipboard. The text comes back through Keymap.Paste.
 	KindSave                        // save the file
-	KindSaveAs                      // save the file as Path
 	KindQuit                        // quit. The UI refuses or asks if the text is unsaved.
 	KindForceQuit                   // quit and discard unsaved changes
 	KindSaveQuit                    // save, then quit
 	KindExitToView                  // leave edit mode
-	KindEditFile                    // open the file Path
 	KindSwitchFlavor                // switch between the conventional and the vim keymap
 	KindOpenFindBox                 // open the find and replace box
 	KindChanged                     // the text of the document changed
@@ -53,7 +51,6 @@ type Effect struct {
 	Kind Kind
 	Text string // KindStatus, KindSetClipboard
 	Err  bool   // KindStatus: show the text in the error color
-	Path string // KindSaveAs, KindEditFile
 }
 
 // Status returns an effect that shows a message in the status line.
@@ -68,9 +65,6 @@ func ReadClipboard() Effect { return Effect{Kind: KindReadClipboard} }
 // Save returns an effect that saves the file.
 func Save() Effect { return Effect{Kind: KindSave} }
 
-// SaveAs returns an effect that saves the file as path.
-func SaveAs(path string) Effect { return Effect{Kind: KindSaveAs, Path: path} }
-
 // Quit returns an effect that quits.
 func Quit() Effect { return Effect{Kind: KindQuit} }
 
@@ -82,9 +76,6 @@ func SaveQuit() Effect { return Effect{Kind: KindSaveQuit} }
 
 // ExitToView returns an effect that leaves edit mode.
 func ExitToView() Effect { return Effect{Kind: KindExitToView} }
-
-// EditFile returns an effect that opens a file.
-func EditFile(path string) Effect { return Effect{Kind: KindEditFile, Path: path} }
 
 // SwitchFlavor returns an effect that switches the edit flavor.
 func SwitchFlavor() Effect { return Effect{Kind: KindSwitchFlavor} }

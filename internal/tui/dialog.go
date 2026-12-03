@@ -13,50 +13,6 @@ import (
 	"github.com/biomassa/pasaran/internal/keymap"
 )
 
-// dialog is the question about unsaved changes. It shows in the status line. then runs
-// after the user saves or discards. esc cancels.
-type dialog struct {
-	then func()
-}
-
-// text returns the status line text of the dialog, in two parts: the question and the keys.
-func (m *Model) dialogText() (question, keys string) {
-	return "Save changes to " + m.doc.title() + "?", "s save · d discard · esc cancel"
-}
-
-// revert gives d the text of its file again, or the empty text if the file does not exist
-// or cannot be read. The buffer keeps no copy of the saved text, so the file is read again.
-func (m *Model) revert(d *doc) {
-	if d.exists {
-		if nd, err := loadDoc(d.path); err == nil && !nd.image {
-			d.buf.SetText(nd.buf.Text())
-			d.crlf, d.finalNL = nd.crlf, nd.finalNL
-			return
-		}
-	}
-	d.buf.SetText("")
-}
-
-// dialogKey handles a key while the dialog is open. Other keys do nothing.
-func (m *Model) dialogKey(k string) {
-	dlg := m.dlg
-	switch k {
-	case "s":
-		if m.save() {
-			m.dlg = nil
-			dlg.then()
-		} else {
-			m.dlg = nil
-		}
-	case "d":
-		m.dlg = nil
-		m.revert(m.doc) // the discard also matters for a document in the link history
-		dlg.then()
-	case "esc":
-		m.dlg = nil
-	}
-}
-
 // searchPrompt is the search prompt of view mode (/). It holds the text with its cursor
 // and what esc needs to restore.
 type searchPrompt struct {

@@ -46,13 +46,8 @@ func (m *Model) textW() int { return max(1, m.docRect().w-4) }
 func (m *Model) bodyW() int { return markdown.BodyWidth(m.textW()) }
 
 // paneGap is the number of empty lines under the top border of a pane, before its
-// content. The notes screen has one, the file screen none.
-func (m *Model) paneGap() int {
-	if m.notesMode() {
-		return 1
-	}
-	return 0
-}
+// content.
+func (m *Model) paneGap() int { return 1 }
 
 // textTop is the number of pane lines above the text: the lines of the find box and the
 // gap.
@@ -112,7 +107,6 @@ func (m *Model) layoutOpts(tw int) markdown.LayoutOpts {
 	editing := m.mode == modeEdit
 	return markdown.LayoutOpts{
 		Width:     tw,
-		Plain:     d.plain,
 		ImageSize: m.imageSize,
 		ImageNote: m.imageNote,
 		AsSource: func(i int) bool {
@@ -141,7 +135,7 @@ func (m *Model) layoutOpts(tw int) markdown.LayoutOpts {
 // change of the text.
 func (m *Model) blocksOf() []markdown.Block {
 	d := m.doc
-	if d.plain || d.image {
+	if d.image {
 		return nil
 	}
 	if !m.blkOK || m.blkDoc != d || m.blkRev != d.buf.Rev {
@@ -322,9 +316,6 @@ func highlightRow(r markdown.Row, it markdown.Item) markdown.Row {
 // change of the text.
 func (m *Model) getItems() []markdown.Item {
 	d := m.doc
-	if d.plain {
-		return nil
-	}
 	if !m.itemsOK || m.itemsDoc != d || m.itemsRev != d.buf.Rev {
 		m.items, m.itemsDoc, m.itemsRev, m.itemsOK = markdown.Items(d.buf.Lines), d, d.buf.Rev, true
 	}

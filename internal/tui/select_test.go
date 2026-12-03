@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -89,7 +90,7 @@ func TestLevelOneHeadingCentered(t *testing.T) {
 	m := testModelSize(t, writeTemp(t, "c.md", "# Middle\n\ntext\n", 0o644), 60, 20)
 	y := rowOf(t, m, "Middle")
 	line := []rune(screenLines(m)[y])
-	x := colOf(t, m, y, "Middle")
+	x := colOf(t, m, y, "Middle") - m.docRect().x // in the note pane
 	left, right := x, 0
 	for i := len(line) - 2; i >= 0 && line[i] == ' '; i-- { // the border is the last cell
 		right++
@@ -101,7 +102,7 @@ func TestLevelOneHeadingCentered(t *testing.T) {
 	m.doc.buf.MoveTo(0, 0)
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
 	y = rowOf(t, m, "# Middle")
-	if x := colOf(t, m, y, "# Middle"); x > 4 {
+	if x := colOf(t, m, y, "# Middle") - m.docRect().x; x > 4 {
 		t.Errorf("source heading at column %d, want the left", x)
 	}
 }
@@ -250,16 +251,20 @@ func TestSelectClickStillWorks(t *testing.T) {
 }
 
 func TestSelectDragScrolls(t *testing.T) {
-	m := testModelSize(t, writeTemp(t, "a.md", strings.Repeat("line\n\n", 40), 0o644), 60, 12)
+	var text strings.Builder
+	for i := range 40 { // distinct lines: a second line that repeats the title would hide
+		fmt.Fprintf(&text, "line %d\n\n", i)
+	}
+	m := testModelSize(t, writeTemp(t, "a.md", text.String(), 0o644), 60, 12)
 	m.showTree = false
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 12})
-	m.Update(tea.MouseClickMsg{X: 3, Y: 2, Button: tea.MouseLeft})
+	m.Update(tea.MouseClickMsg{X: 3, Y: 3, Button: tea.MouseLeft})
 	m.Update(tea.MouseMotionMsg{X: 3, Y: 11, Button: tea.MouseLeft}) // below the text
 	// The document has one row per line, so the top line is the scroll position.
 	if m.topLine() != 1 {
 		t.Errorf("top line %d", m.topLine())
 	}
-	m.Update(tea.MouseWheelMsg{X: 3, Y: 5, Button: tea.MouseWheelDown})
+	m.Update(tea.MouseWheelMsg{X: 3, Y: 6, Button: tea.MouseWheelDown})
 	if m.topLine() != 4 || m.vsel.h.s.line != 4+4 {
 		t.Errorf("wheel: top line %d head %+v", m.topLine(), m.vsel.h)
 	}

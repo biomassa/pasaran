@@ -202,7 +202,7 @@ func TestPaneMenu(t *testing.T) {
 		t.Fatal("pane menu")
 	}
 	a.Update(keyOf("ctrl+p"))
-	if m.mode != modeEdit || m.img == nil || !m.img.attach {
+	if m.mode != modeEdit || m.img == nil {
 		t.Fatal("Insert file")
 	}
 }

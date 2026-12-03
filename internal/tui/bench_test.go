@@ -8,8 +8,6 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-
-	"github.com/biomassa/pasaran/internal/config"
 )
 
 // benchLines is the size of the benchmark documents.
@@ -66,19 +64,8 @@ func benchModel(b *testing.B, name, text string) *Model {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		b.Fatal(err)
 	}
-	m, err := New(Options{
-		Config:           config.Defaults(),
-		Path:             path,
-		SaveTheme:        func(string) error { return nil },
-		SaveSidebarWidth: func(int) error { return nil },
-		OpenURL:          func(string) error { return nil },
-		SyncLoad:         true,
-	})
-	if err != nil {
-		b.Fatal(err)
-	}
+	m := testModelSize(b, path, 160, 45)
 	m.noHold = true // each event builds its frame: the benchmark measures the frame
-	m.Update(tea.WindowSizeMsg{Width: 160, Height: 45})
 	m.View()
 	return m
 }

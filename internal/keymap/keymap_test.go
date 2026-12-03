@@ -25,11 +25,11 @@ func TestIsTyped(t *testing.T) {
 }
 
 func TestEffects(t *testing.T) {
-	e := []Effect{Status("x", true), SaveAs("f"), EditFile("g"), SetClipboard("c")}
-	if !Has(e, KindSaveAs) || Has(e, KindSave) {
+	e := []Effect{Status("x", true), Quit(), SetClipboard("c")}
+	if !Has(e, KindQuit) || Has(e, KindSave) {
 		t.Error("Has")
 	}
-	if e[0].Text != "x" || !e[0].Err || e[1].Path != "f" || e[2].Path != "g" || e[3].Text != "c" {
+	if e[0].Text != "x" || !e[0].Err || e[2].Text != "c" {
 		t.Errorf("fields: %+v", e)
 	}
 }

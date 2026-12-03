@@ -57,9 +57,6 @@ type (
 	undoExpiredMsg struct{ seq int }
 )
 
-// notesMode reports whether the UI works with Joplin notes.
-func (m *Model) notesMode() bool { return m.nt != nil }
-
 // ---- the title line ----
 
 var headingPrefix = regexp.MustCompile(`^#{1,6}(\s+|$)`)
@@ -136,7 +133,7 @@ func (m *Model) noteDoc(id string) (*doc, error) {
 	if it == nil || it.Type() != item.TypeNote {
 		return nil, errors.New("no such note")
 	}
-	d := &doc{noteID: id, noteTitle: displayTitle(it), exists: true}
+	d := &doc{noteID: id, noteTitle: displayTitle(it)}
 	switch {
 	case it.Encrypted():
 		d.readonly, d.roLabel = true, "encrypted (no key)"
@@ -259,7 +256,7 @@ func (m *Model) saveNote() bool {
 // afterUpdate runs at the end of each Update: it starts the autosave timer
 // when the text of a note changed.
 func (m *Model) afterUpdate() {
-	if !m.notesMode() || m.doc == nil {
+	if m.doc == nil {
 		return
 	}
 	d := m.doc
@@ -747,7 +744,7 @@ func (m *Model) waitWatch() tea.Cmd {
 func (m *Model) notesUpdate(msg tea.Msg) bool {
 	switch msg := msg.(type) {
 	case autosaveMsg:
-		if msg.seq == m.autoSeq && m.notesMode() {
+		if msg.seq == m.autoSeq {
 			m.saveNote()
 		}
 	case syncDueMsg:
@@ -769,9 +766,7 @@ func (m *Model) notesUpdate(msg tea.Msg) bool {
 			m.undoID = ""
 		}
 	case tea.FocusMsg:
-		if m.notesMode() {
-			m.startSync()
-		}
+		m.startSync()
 	default:
 		return false
 	}
@@ -797,7 +792,7 @@ func (m *Model) notesInit() []tea.Cmd {
 	return cmds
 }
 
-// sidebar is what the screen needs of the sidebar, in both modes.
+// sidebar is what the screen needs of the sidebar.
 type sidebar interface {
 	Title() string
 	SortLabel() string
@@ -808,13 +803,5 @@ type sidebar interface {
 	Scroll(d int)
 }
 
-// side returns the sidebar of the mode.
-func (m *Model) side() sidebar {
-	if m.nt != nil {
-		return m.nt
-	}
-	return m.tree
-}
-
-// showHidden reports whether the image picker shows hidden files.
-func (m *Model) showHidden() bool { return m.tree != nil && m.tree.ShowHidden() }
+// side returns the sidebar.
+func (m *Model) side() sidebar { return m.nt }

@@ -13,25 +13,24 @@ func TestExEffects(t *testing.T) {
 		dirty  bool
 		script string
 		kind   keymap.Kind
-		path   string
 		status string // expected status message, "" for none
 	}{
-		{"w", false, ":w<cr>", keymap.KindSave, "", ""},
-		{"w file", false, ":w out.md<cr>", keymap.KindSaveAs, "out.md", ""},
-		{"q clean", false, ":q<cr>", keymap.KindQuit, "", ""},
-		{"q dirty refuses", true, ":q<cr>", -1, "", "unsaved changes · :q! discards · :wq saves"},
-		{"q bang", true, ":q!<cr>", keymap.KindForceQuit, "", ""},
-		{"wq", true, ":wq<cr>", keymap.KindSaveQuit, "", ""},
-		{"x", true, ":x<cr>", keymap.KindSaveQuit, "", ""},
-		{"e", false, ":e other.md<cr>", keymap.KindEditFile, "other.md", ""},
-		{"ctrl+s", false, "<c-s>", keymap.KindSave, "", ""},
-		{"esc exits", false, "<esc>", keymap.KindExitToView, "", ""},
-		{"ctrl+g", false, "<c-g>", keymap.KindSwitchFlavor, "", ""},
-		{"unknown", false, ":foo bar<cr>", -1, "", "not an editor command: foo bar"},
-		{"no match", false, ":s/zzz/x/<cr>", -1, "", "pattern not found: zzz"},
-		{"bad flag", false, ":s/a/b/gz<cr>", -1, "", "trailing characters: gz"},
-		{"substitutions", false, ":%s/a/x/g<cr>", -1, "", "3 substitutions on 2 lines"},
-		{"one substitution", false, ":s/a/x/<cr>", -1, "", "1 substitutions on 1 lines"},
+		{"w", false, ":w<cr>", keymap.KindSave, ""},
+		{"w file", false, ":w out.md<cr>", -1, "not an editor command: w out.md"},
+		{"q clean", false, ":q<cr>", keymap.KindQuit, ""},
+		{"q dirty refuses", true, ":q<cr>", -1, "unsaved changes · :q! discards · :wq saves"},
+		{"q bang", true, ":q!<cr>", keymap.KindForceQuit, ""},
+		{"wq", true, ":wq<cr>", keymap.KindSaveQuit, ""},
+		{"x", true, ":x<cr>", keymap.KindSaveQuit, ""},
+		{"e", false, ":e other.md<cr>", -1, "not an editor command: e other.md"},
+		{"ctrl+s", false, "<c-s>", keymap.KindSave, ""},
+		{"esc exits", false, "<esc>", keymap.KindExitToView, ""},
+		{"ctrl+g", false, "<c-g>", keymap.KindSwitchFlavor, ""},
+		{"unknown", false, ":foo bar<cr>", -1, "not an editor command: foo bar"},
+		{"no match", false, ":s/zzz/x/<cr>", -1, "pattern not found: zzz"},
+		{"bad flag", false, ":s/a/b/gz<cr>", -1, "trailing characters: gz"},
+		{"substitutions", false, ":%s/a/x/g<cr>", -1, "3 substitutions on 2 lines"},
+		{"one substitution", false, ":s/a/x/<cr>", -1, "1 substitutions on 1 lines"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -47,8 +46,8 @@ func TestExEffects(t *testing.T) {
 						found = &fx[i]
 					}
 				}
-				if found == nil || found.Path != tc.path {
-					t.Errorf("effects %v, want kind %v path %q", fx, tc.kind, tc.path)
+				if found == nil {
+					t.Errorf("effects %v, want kind %v", fx, tc.kind)
 				}
 			}
 			if tc.status != "" && !hasStatus(fx, tc.status) {

@@ -45,7 +45,7 @@ func (m *Model) applyPos(d *doc) {
 
 // saveUI writes the UI state to the store. Notes that are gone lose their place.
 func (m *Model) saveUI() {
-	if !m.notesMode() {
+	if m.nb == nil {
 		return
 	}
 	m.rememberPos(m.doc)

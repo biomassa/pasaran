@@ -43,7 +43,7 @@ func (m *Model) mouseClick(ms tea.Mouse) {
 	dbl := m.isDoubleClick(x, y)
 	m.vsel = viewSel{} // a press ends the selection of the view
 	switch {
-	case m.quitting || m.dlg != nil:
+	case m.quitting:
 		return
 	case m.menu != nil:
 		if ms.Button == tea.MouseLeft {
@@ -66,7 +66,7 @@ func (m *Model) mouseClick(ms tea.Mouse) {
 		}
 		return
 	}
-	if ms.Button == tea.MouseRight && m.notesMode() && !m.promptOpen() && m.nbPick == nil {
+	if ms.Button == tea.MouseRight && !m.promptOpen() && m.nbPick == nil {
 		switch {
 		case m.treeRect().has(x, y):
 			m.treeRightClick(x, y)
@@ -90,13 +90,9 @@ func (m *Model) mouseClick(ms tea.Mouse) {
 		m.focus = focusTree
 		tr := m.treeRect()
 		if r := y - tr.y - 1 - m.paneGap(); r >= 0 && y < tr.y+tr.h-1 {
-			if m.notesMode() {
-				m.noteAction(m.nt.Click(r, dbl))
-				if !dbl && m.nbPick == nil {
-					m.treePress(x, y, r)
-				}
-			} else {
-				m.treeAction(m.tree.Click(r, dbl))
+			m.noteAction(m.nt.Click(r, dbl))
+			if !dbl && m.nbPick == nil {
+				m.treePress(x, y, r)
 			}
 		}
 	case m.docRect().has(x, y):
@@ -307,7 +303,7 @@ func (m *Model) mouseWheel(ms tea.Mouse) {
 	switch {
 	case m.img != nil:
 		m.imageWheel(ms.X, ms.Y, d)
-	case m.themes != nil || m.dlg != nil:
+	case m.themes != nil:
 	case m.help != nil:
 		m.help.off += d
 	case m.vsel.drag: // a drag in the view: the pane scrolls, and the selection follows the pointer

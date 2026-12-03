@@ -18,22 +18,14 @@ type placedImage struct {
 	cols int
 }
 
-// imagePath returns the file of an image reference. A relative path starts at the directory
-// of the document. A remote URL gives ok=false. The tilde is not special.
-func (m *Model) imagePath(ref string) (string, bool) {
-	l := strings.ToLower(ref)
-	if ref == "" || strings.HasPrefix(l, "http:") || strings.HasPrefix(l, "https:") || strings.HasPrefix(l, "data:") {
+// imagePath returns the file of an image reference with an absolute path. A relative
+// path, a remote URL and a data URL give ok=false. The tilde is not special.
+func imagePath(ref string) (string, bool) {
+	ref = unescape(ref)
+	if !filepath.IsAbs(ref) {
 		return "", false
 	}
-	ref = unescape(ref)
-	if filepath.IsAbs(ref) {
-		return filepath.Clean(ref), true
-	}
-	dir := "."
-	if m.doc.abs != "" {
-		dir = filepath.Dir(m.doc.abs)
-	}
-	return filepath.Join(dir, ref), true
+	return filepath.Clean(ref), true
 }
 
 // maxImageRows is the largest height of an image: the setting, or the pane in the viewer.
@@ -104,19 +96,17 @@ func resourceID(ref string) (string, bool) {
 // imgKey returns the key of an image reference for the image cache: "res:<id>" for a
 // Joplin resource in notes mode, else the file path. ok=false for a remote URL.
 func (m *Model) imgKey(ref string) (string, bool) {
-	if m.notesMode() {
-		if id, ok := resourceID(ref); ok {
-			return resPrefix + id, true
-		}
+	if id, ok := resourceID(ref); ok {
+		return resPrefix + id, true
 	}
-	return m.imagePath(ref)
+	return imagePath(ref)
 }
 
 // loadImage starts the load of an image: a file, or the blob of a resource.
 func (m *Model) loadImage(key string) tea.Cmd {
 	img := m.opts.Images
 	id, ok := strings.CutPrefix(key, resPrefix)
-	if !ok || !m.notesMode() {
+	if !ok {
 		return img.Load(key)
 	}
 	repo := m.nb.Repo
@@ -187,10 +177,7 @@ func (m *Model) refreshResources(downloaded bool) {
 func (m *Model) imageDocRows(tw, th int) []markdown.Row {
 	d := m.doc
 	name := "📷 " + d.title()
-	key := d.abs
-	if d.resID != "" {
-		key = resPrefix + d.resID
-	}
+	key := resPrefix + d.resID
 	if m.opts.Images != nil {
 		if cols, rows, ok := m.sizeOf(key); ok && cols > 0 {
 			ref := &markdown.ImageRef{Path: key}

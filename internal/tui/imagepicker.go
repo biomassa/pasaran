@@ -18,20 +18,14 @@ import (
 	"github.com/biomassa/pasaran/internal/ui"
 )
 
-// The image picker (ctrl+p in edit mode) is a popup that lists the directories and the image
-// files of a directory, with a preview of the image under the cursor. A pick opens the alt
-// text prompt in the status line. enter in that prompt inserts the image line below the
-// cursor line. esc in that prompt goes back to the picker.
-
-// In notes mode the picker attaches a file instead (see attachFile): it lists images and
-// PDFs, it has no alt text prompt, and it starts in the directory of the last attach.
+// The picker (ctrl+p in edit mode) is a popup that lists the directories, the image files
+// and the PDF files of a directory, with a preview of the image under the cursor. A pick
+// attaches the file to the note (see attachFile). It starts in the directory of the last
+// attach.
 
 const (
-	pickerTitle = "Insert image"
-	pickerHint  = "↑/↓ move · → open · ← up · type to filter · enter pick · esc cancel"
-	attachTitle = "Insert file"
-	attachHint  = "↑/↓ move · → open · ← up · type to filter · enter insert · esc cancel"
-	altPrompt   = "alt text: "
+	pickerTitle = "Insert file"
+	pickerHint  = "↑/↓ move · → open · ← up · type to filter · enter insert · esc cancel"
 	parentName  = "../"
 )
 
@@ -50,7 +44,6 @@ type imgInfo struct {
 
 // imagePicker is the open picker.
 type imagePicker struct {
-	attach  bool // notes mode: the pick attaches the file, and PDFs show too
 	dir     string
 	entries []pickEntry // the entries of dir, without the parent row, sorted
 	filter  []rune
@@ -58,46 +51,32 @@ type imagePicker struct {
 	off     int // first visible row
 	info    map[string]imgInfo
 
-	altOn  bool   // the alt text prompt is open
-	alt    []rune // the text of the prompt
-	altCur int
-	chosen string // the file of the prompt
-
 	prev     placedImage // the preview image that the terminal shows
 	prevPath string
 }
 
-// openImagePicker opens the picker in the directory of the document, or in the working
-// directory for a document without a path.
+// openImagePicker opens the picker in the directory of the last attach, or in the home
+// directory.
 func (m *Model) openImagePicker() {
-	dir := ""
-	attach := m.notesMode()
-	if attach {
-		dir = m.attachDir
-		if dir == "" {
-			dir, _ = os.UserHomeDir()
-		}
-		if dir == "" {
-			dir = "."
-		}
-	} else if m.doc.abs != "" {
-		dir = filepath.Dir(m.doc.abs)
-	} else if wd, err := os.Getwd(); err == nil {
-		dir = wd
-	} else {
+	dir := m.attachDir
+	if dir == "" {
+		dir, _ = os.UserHomeDir()
+	}
+	if dir == "" {
 		dir = "."
 	}
-	p := &imagePicker{info: map[string]imgInfo{}, attach: attach}
-	if err := p.setDir(dir, m.showHidden()); err != nil {
+	p := &imagePicker{info: map[string]imgInfo{}}
+	if err := p.setDir(dir); err != nil {
 		m.status("cannot read "+dir+": "+errText(err), true)
 		return
 	}
 	m.img = p
 }
 
-// readEntries lists the directories and the image files of dir, and the PDF files if pdf
-// is set. Directories come first, and each group is sorted by name without regard to case.
-func readEntries(dir string, hidden, pdf bool) ([]pickEntry, error) {
+// readEntries lists the directories, the image files and the PDF files of dir, without the
+// hidden ones. Directories come first, and each group is sorted by name without regard to
+// case.
+func readEntries(dir string) ([]pickEntry, error) {
 	des, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -105,7 +84,7 @@ func readEntries(dir string, hidden, pdf bool) ([]pickEntry, error) {
 	var out []pickEntry
 	for _, de := range des {
 		name := de.Name()
-		if !hidden && strings.HasPrefix(name, ".") {
+		if strings.HasPrefix(name, ".") {
 			continue
 		}
 		isDir := de.IsDir()
@@ -114,7 +93,7 @@ func readEntries(dir string, hidden, pdf bool) ([]pickEntry, error) {
 				isDir = st.IsDir()
 			}
 		}
-		if isDir || isImage(name) || pdf && isPDF(name) {
+		if isDir || isImage(name) || isPDF(name) {
 			out = append(out, pickEntry{name, isDir})
 		}
 	}
@@ -129,8 +108,8 @@ func readEntries(dir string, hidden, pdf bool) ([]pickEntry, error) {
 
 // setDir reads dir and makes it the current directory. The filter and the cursor reset.
 // On an error nothing changes.
-func (p *imagePicker) setDir(dir string, hidden bool) error {
-	es, err := readEntries(dir, hidden, p.attach)
+func (p *imagePicker) setDir(dir string) error {
+	es, err := readEntries(dir)
 	if err != nil {
 		return err
 	}
@@ -202,13 +181,9 @@ func (p *imagePicker) keepVisible(rows int) {
 	p.off = max(0, min(p.off, max(0, n-rows)))
 }
 
-// imageKey handles a key while the picker or its alt text prompt is open.
+// imageKey handles a key while the picker is open.
 func (m *Model) imageKey(msg tea.KeyPressMsg) {
 	p := m.img
-	if p.altOn {
-		m.altKey(msg)
-		return
-	}
 	k := msg.String()
 	rows := m.pickerGeom().listRows
 	switch k {
@@ -261,7 +236,7 @@ func (m *Model) pickerUp() {
 		return
 	}
 	from := filepath.Base(p.dir)
-	if err := p.setDir(parent, m.showHidden()); err != nil {
+	if err := p.setDir(parent); err != nil {
 		m.status("cannot read "+parent+": "+errText(err), true)
 		return
 	}
@@ -282,108 +257,27 @@ func (m *Model) pickerEnter(dirOnly bool) {
 		m.pickerUp()
 	case e.dir:
 		dir := filepath.Join(p.dir, e.name)
-		if err := p.setDir(dir, m.showHidden()); err != nil {
+		if err := p.setDir(dir); err != nil {
 			m.status("cannot read "+dir+": "+errText(err), true)
 		}
-	case !dirOnly && p.attach:
+	case !dirOnly:
 		m.img = nil
 		m.attachFile(filepath.Join(p.dir, e.name))
-	case !dirOnly:
-		p.chosen = filepath.Join(p.dir, e.name)
-		base := filepath.Base(p.chosen)
-		p.alt = []rune(strings.TrimSuffix(base, filepath.Ext(base)))
-		p.altCur = len(p.alt)
-		p.altOn = true
 	}
 }
 
-// altKey handles a key of the alt text prompt.
-func (m *Model) altKey(msg tea.KeyPressMsg) {
-	p := m.img
-	k := msg.String()
-	switch k {
-	case "esc":
-		p.altOn = false
-	case "enter":
-		path := p.chosen
-		m.img = nil
-		m.insertImage(string(p.alt), path)
-	case "left":
-		p.altCur = max(0, p.altCur-1)
-	case "right":
-		p.altCur = min(len(p.alt), p.altCur+1)
-	case "home":
-		p.altCur = 0
-	case "end":
-		p.altCur = len(p.alt)
-	case "backspace":
-		if p.altCur > 0 {
-			p.alt = append(p.alt[:p.altCur-1], p.alt[p.altCur:]...)
-			p.altCur--
-		}
-	case "delete":
-		if p.altCur < len(p.alt) {
-			p.alt = append(p.alt[:p.altCur], p.alt[p.altCur+1:]...)
-		}
-	default:
-		if keymap.IsTyped(keymap.Key{Name: k, Text: msg.Text}) {
-			p.altInsert(msg.Text)
-		}
-	}
-}
-
-// altInsert puts text at the cursor of the alt text prompt.
-func (p *imagePicker) altInsert(text string) {
-	rs := []rune(oneLine(text))
-	p.alt = append(p.alt[:p.altCur:p.altCur], append(rs, p.alt[p.altCur:]...)...)
-	p.altCur += len(rs)
-}
-
-// pickerPaste handles pasted text: the alt text, or the filter.
+// pickerPaste handles pasted text: it goes to the filter.
 func (m *Model) pickerPaste(text string) {
 	p := m.img
-	if p.altOn {
-		p.altInsert(text)
-		return
-	}
 	p.filter = append(p.filter, []rune(oneLine(text))...)
 	p.afterFilter()
 	p.keepVisible(m.pickerGeom().listRows)
 }
 
-// altLine returns the status line text of the alt text prompt and the cursor position.
-func (p *imagePicker) altLine() (string, int) {
-	return altPrompt + string(p.alt), len([]rune(altPrompt)) + p.altCur
-}
-
-// escapePath makes the path of an image line: slashes, and a percent escape for the
-// characters that end or change the meaning of the reference.
-func escapePath(p string) string {
-	p = filepath.ToSlash(p)
-	r := strings.NewReplacer("%", "%25", " ", "%20", "(", "%28", ")", "%29")
-	return r.Replace(p)
-}
-
-// imageRef returns the reference for a file: relative to the directory of the document,
-// absolute if the document has no path.
-func (m *Model) imageRef(file string) string {
-	if m.doc.abs != "" {
-		if rel, err := filepath.Rel(filepath.Dir(m.doc.abs), file); err == nil {
-			return escapePath(rel)
-		}
-	}
-	return escapePath(file)
-}
-
-// insertImage puts the line ![alt](path) below the cursor line. The cursor and the mode
-// stay. PushUndo makes one step in the conventional flavor. Inside a vim insert session it
-// does nothing, and the line joins the step of the session. In vim normal mode it makes one
-// step, as in the conventional flavor.
-func (m *Model) insertImage(alt, file string) {
-	m.insertBelow("![" + alt + "](" + m.imageRef(file) + ")")
-}
-
-// insertBelow puts a line below the cursor line, as insertImage does.
+// insertBelow puts a line below the cursor line. The cursor and the mode stay. PushUndo
+// makes one step in the conventional flavor. Inside a vim insert session it does nothing,
+// and the line joins the step of the session. In vim normal mode it makes one step, as in
+// the conventional flavor.
 func (m *Model) insertBelow(line string) {
 	b := m.doc.buf
 	b.Clamp()
@@ -437,7 +331,7 @@ func readInfo(path string) imgInfo {
 // and starts the preview image.
 func (m *Model) pickerSync() {
 	p := m.img
-	if p == nil || p.altOn {
+	if p == nil {
 		return
 	}
 	path := p.selectedFile()
@@ -537,9 +431,6 @@ func (m *Model) pickerBox() string {
 		lines = append(lines, left+sep+right)
 	}
 	hint, ttl := pickerHint, pickerTitle
-	if p.attach {
-		hint, ttl = attachHint, attachTitle
-	}
 	lines = append(lines, "", " "+dim.Render(ui.Trunc(hint, g.inner-1)))
 	title := theme.St(theme.Fg(theme.Accent)).Bold(true).Render(ttl)
 	return ui.Box(title, ui.PadLines(lines, g.inner, r.h-2), r.w, theme.Fg(theme.Accent))
@@ -584,7 +475,7 @@ func (m *Model) pickerListIndex(x, y int) int {
 // the popup, or while the alt text prompt is open, does nothing.
 func (m *Model) imageClick(x, y int, dbl bool) {
 	p := m.img
-	if p.altOn || !m.pickerRect().has(x, y) {
+	if !m.pickerRect().has(x, y) {
 		return
 	}
 	i := m.pickerListIndex(x, y)
@@ -603,7 +494,7 @@ func (m *Model) imageClick(x, y int, dbl bool) {
 // imageWheel scrolls the list.
 func (m *Model) imageWheel(x, y, d int) {
 	p := m.img
-	if p.altOn || !m.pickerRect().has(x, y) {
+	if !m.pickerRect().has(x, y) {
 		return
 	}
 	rows := m.pickerGeom().listRows

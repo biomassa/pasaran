@@ -17,7 +17,6 @@ type Config struct {
 	DefaultMode  string `toml:"default_mode"`   // "conventional" or "vim"
 	ImageMaxRows int    `toml:"image_max_rows"` // maximum image height in rows
 	Images       string `toml:"images"`         // "auto", "on", or "off"
-	ShowHidden   bool   `toml:"show_hidden"`    // hidden files in the sidebar at start
 	TabWidth     int    `toml:"tab_width"`      // indent unit in spaces
 	SidebarWidth int    `toml:"sidebar_width"`  // sidebar width in columns
 	// SidebarSort is the sort mode of the sidebar: "title", "updated", or "created".

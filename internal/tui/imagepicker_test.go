@@ -10,7 +10,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/biomassa/pasaran/internal/config"
 	"github.com/biomassa/pasaran/internal/keymap"
 	"github.com/biomassa/pasaran/internal/keymap/vim"
 	"github.com/biomassa/pasaran/internal/kitty"
@@ -33,6 +32,12 @@ func pickerFixture(t *testing.T) (dir, md string) {
 	return dir, md
 }
 
+// openPicker opens the ctrl+p picker in dir, in edit mode.
+func openPicker(m *Model, dir string, keys ...string) {
+	m.attachDir = dir
+	press(m, keys...)
+}
+
 func pickerNames(m *Model) []string {
 	var out []string
 	for _, e := range m.img.rows() {
@@ -44,9 +49,9 @@ func pickerNames(m *Model) []string {
 func equal(a, b []string) bool { return strings.Join(a, "|") == strings.Join(b, "|") }
 
 func TestPickerListing(t *testing.T) {
-	_, md := pickerFixture(t)
+	dir, md := pickerFixture(t)
 	m := testModel(t, md)
-	press(m, "e", "ctrl+p")
+	openPicker(m, dir, "e", "ctrl+p")
 	if m.img == nil {
 		t.Fatal("picker not open")
 	}
@@ -55,7 +60,7 @@ func TestPickerListing(t *testing.T) {
 		t.Errorf("rows %v, want %v", got, want)
 	}
 	s := screenText(m)
-	for _, w := range []string{"Insert image", "↑/↓ move · → open · ← up · type to filter · enter pick · esc cancel"} {
+	for _, w := range []string{"Insert file", "↑/↓ move · → open · ← up · type to filter · enter insert · esc cancel"} {
 		if !strings.Contains(s, w) {
 			t.Errorf("screen lacks %q", w)
 		}
@@ -86,52 +91,20 @@ func TestPickerListing(t *testing.T) {
 	}
 }
 
-func TestPickerHidden(t *testing.T) {
-	_, md := pickerFixture(t)
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	cfg := config.Defaults()
-	cfg.ShowHidden = true
-	m, err := New(Options{Config: cfg, Path: md, SyncLoad: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.Update(tea.WindowSizeMsg{Width: 140, Height: 24})
-	press(m, "e", "ctrl+p")
-	got := pickerNames(m)
-	if got[1] != ".hid" || got[len(got)-1] != "My Pic.PNG" || len(got) != 11 {
-		t.Errorf("hidden shown: %v", got)
-	}
-}
-
-func TestPickerAltFlowAndInsert(t *testing.T) {
-	_, md := pickerFixture(t)
+func TestPickerInsertAndUndo(t *testing.T) {
+	dir, md := pickerFixture(t)
 	m := testModel(t, md)
-	press(m, "e", "down") // cursor on line 2
-	press(m, "ctrl+p")
+	openPicker(m, dir, "e", "down", "ctrl+p") // cursor on line 2
 	typeText(m, "my")
-	cur := m.img.cur
-	press(m, "enter")
-	if !m.img.altOn || string(m.img.alt) != "My Pic" {
-		t.Fatalf("alt prompt %v %q", m.img.altOn, string(m.img.alt))
-	}
-	if !strings.Contains(screenText(m), "alt text: My Pic") {
-		t.Error("status line lacks the prompt")
-	}
-	// esc goes back: same directory, same cursor.
-	press(m, "esc")
-	if m.img == nil || m.img.altOn || m.img.cur != cur || string(m.img.filter) != "my" {
-		t.Fatalf("after esc: %+v", m.img)
-	}
-	press(m, "enter", "backspace", "backspace", "!")
 	press(m, "enter")
 	if m.img != nil {
 		t.Fatal("picker still open")
 	}
 	b := m.doc.buf
-	if got := b.Text(); got != "one\ntwo\n![My P!](My%20Pic.PNG)\nthree" {
-		t.Errorf("text %q", got)
+	if line := string(b.Lines[2]); !strings.HasPrefix(line, "![My Pic.PNG](:/") || m.msg != "attached My Pic.PNG" {
+		t.Errorf("line %q status %q", line, m.msg)
 	}
-	if b.Row != 1 || m.mode != modeEdit || !b.Dirty() {
+	if b.Row != 1 || m.mode != modeEdit || !b.Dirty() || m.attachDir != dir {
 		t.Errorf("row %d mode %v dirty %v", b.Row, m.mode, b.Dirty())
 	}
 	press(m, "ctrl+z")
@@ -144,51 +117,24 @@ func TestPickerAltFlowAndInsert(t *testing.T) {
 	}
 }
 
-func TestPickerNestedRelativePath(t *testing.T) {
-	dir, md := pickerFixture(t)
-	os.WriteFile(filepath.Join(dir, "sub dir", "ph(o) 100%.png"), []byte("x"), 0o644)
-	m := testModel(t, md)
-	press(m, "e", "ctrl+p", "down", "down", "enter", "down", "enter")
-	if string(m.img.alt) != "ph(o) 100%" {
-		t.Fatalf("alt %q", string(m.img.alt))
-	}
-	press(m, "enter")
-	want := "![ph(o) 100%](sub%20dir/ph%28o%29%20100%25.png)"
-	if got := m.doc.buf.Lines[1]; string(got) != want {
-		t.Errorf("line %q, want %q", string(got), want)
-	}
-	if p, ok := m.imagePath("sub%20dir/ph%28o%29%20100%25.png"); !ok || p != filepath.Join(dir, "sub dir", "ph(o) 100%.png") {
-		t.Errorf("round trip: %q", p)
-	}
-}
-
-func TestPickerAbsoluteWithoutPath(t *testing.T) {
-	m := testModel(t, "")
-	m.doc.path = ""
-	file := filepath.Join(t.TempDir(), "a b.png")
-	if got, want := m.imageRef(file), strings.ReplaceAll(filepath.ToSlash(file), " ", "%20"); got != want {
-		t.Errorf("ref %q want %q", got, want)
-	}
-}
-
 func TestPickerVimUndo(t *testing.T) {
-	_, md := pickerFixture(t)
+	dir, md := pickerFixture(t)
 	for _, insert := range []bool{false, true} {
 		m := newVimModel(t, md)
 		press(m, "e")
 		if insert {
 			press(m, "A")
 		}
-		press(m, "ctrl+p")
+		openPicker(m, dir, "ctrl+p")
 		if m.img == nil {
 			t.Fatal("picker not open")
 		}
 		for i := 0; i < 8; i++ { // down to the last file
 			press(m, "down")
 		}
-		press(m, "enter", "enter")
+		press(m, "enter")
 		b := m.doc.buf
-		if string(b.Lines[1]) != "![My Pic](My%20Pic.PNG)" || b.Row != 0 {
+		if !strings.HasPrefix(string(b.Lines[1]), "![My Pic.PNG](:/") || b.Row != 0 {
 			t.Errorf("insert=%v lines %q row %d", insert, b.Text(), b.Row)
 		}
 		if got := m.km.ModeLabel(); (got == "INSERT") != insert {
@@ -210,22 +156,16 @@ func TestPickerVimUndo(t *testing.T) {
 
 func newVimModel(t *testing.T, path string) *Model {
 	t.Helper()
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	m, err := New(Options{
-		Config: config.Defaults(), Path: path, Vim: true, SyncLoad: true,
-		NewVim: func(tw int) keymap.Keymap { return vim.New(tw) },
+	return testModelOpts(t, path, 140, 24, func(o *Options) {
+		o.Vim = true
+		o.NewVim = func(tw int) keymap.Keymap { return vim.New(tw) }
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.Update(tea.WindowSizeMsg{Width: 140, Height: 24})
-	return m
 }
 
 func TestPickerMouse(t *testing.T) {
-	_, md := pickerFixture(t)
+	dir, md := pickerFixture(t)
 	m := testModel(t, md)
-	press(m, "e", "ctrl+p")
+	openPicker(m, dir, "e", "ctrl+p")
 	r := m.pickerRect()
 	if r.w != 140*8/10 || r.h != 24*8/10 {
 		t.Errorf("rect %+v", r)
@@ -257,7 +197,7 @@ func TestPickerPreviewInfo(t *testing.T) {
 	png.Encode(f, image.NewRGBA(image.Rect(0, 0, 640, 480)))
 	f.Close()
 	m := testModel(t, md)
-	press(m, "e", "ctrl+p")
+	openPicker(m, dir, "e", "ctrl+p")
 	typeText(m, "real")
 	s := screenText(m)
 	if !strings.Contains(s, "640 × 480") || !strings.Contains(s, " B") && !strings.Contains(s, "KB") {
@@ -273,16 +213,11 @@ func TestPickerPreviewImage(t *testing.T) {
 	f, _ := os.Create(filepath.Join(dir, "real.png"))
 	png.Encode(f, image.NewRGBA(image.Rect(0, 0, 80, 64)))
 	f.Close()
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	m, err := New(Options{Config: config.Defaults(), Path: md, Images: kitty.NewManager(8, 16), SyncLoad: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.Update(tea.WindowSizeMsg{Width: 140, Height: 24})
+	m := testModelOpts(t, md, 140, 24, func(o *Options) { o.Images = kitty.NewManager(8, 16) })
 	if msg := m.opts.Images.Load(filepath.Join(dir, "real.png"))(); msg.(kitty.LoadedMsg).Err != nil {
 		t.Fatal(msg)
 	}
-	press(m, "e", "ctrl+p")
+	openPicker(m, dir, "e", "ctrl+p")
 	typeText(m, "real")
 	if m.img.prev.id == 0 {
 		t.Fatal("no preview image")
@@ -295,35 +230,19 @@ func TestPickerPreviewImage(t *testing.T) {
 	}
 }
 
-func TestImagePathPercentDecoding(t *testing.T) {
-	m := testModel(t, "")
-	m.doc.abs = "/d/e/doc.md"
-	for ref, want := range map[string]string{
-		"my%20pic.png": "/d/e/my pic.png",
-		"a/b%2Fc.png":  "/d/e/a/b/c.png",
-		"100%.png":     "/d/e/100%.png", // bad escape: the raw path
-		"/x/y%20z.png": "/x/y z.png",
-		"plain.png":    "/d/e/plain.png",
-	} {
-		if got, ok := m.imagePath(ref); !ok || got != want {
-			t.Errorf("imagePath(%q) = %q, %v; want %q", ref, got, ok, want)
-		}
-	}
-}
-
 // TestPickerVimMarks checks that the line of the image inserter moves the vim marks, and that
 // the vim hooks leave the buffer with the vim keymap.
 func TestPickerVimMarks(t *testing.T) {
-	_, md := pickerFixture(t)
+	dir, md := pickerFixture(t)
 	m := newVimModel(t, md)
-	press(m, "e", "j", "m", "a", "k", "ctrl+p")
+	openPicker(m, dir, "e", "j", "m", "a", "k", "ctrl+p")
 	if m.img == nil {
 		t.Fatal("picker not open")
 	}
 	for i := 0; i < 8; i++ {
 		press(m, "down")
 	}
-	press(m, "enter", "enter")
+	press(m, "enter")
 	b := m.doc.buf
 	if b.OnShift == nil {
 		t.Error("the hook is not in the buffer during the vim session")
@@ -360,5 +279,18 @@ func TestVimHookLeavesOldDoc(t *testing.T) {
 	m.setDoc(blankDoc())
 	if old.OnShift != nil || old.OnSnap != nil || old.OnRestore != nil {
 		t.Error("the old buffer keeps the vim hooks")
+	}
+}
+
+func TestImagePathAbsoluteOnly(t *testing.T) {
+	for ref, want := range map[string]string{
+		"/x/y%20z.png": "/x/y z.png",
+		"plain.png":    "",
+		"https://a/b":  "",
+	} {
+		got, ok := imagePath(ref)
+		if ok != (want != "") || got != want {
+			t.Errorf("imagePath(%q) = %q, %v; want %q", ref, got, ok, want)
+		}
 	}
 }

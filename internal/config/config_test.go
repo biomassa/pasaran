@@ -33,13 +33,13 @@ func TestLoadMissing(t *testing.T) {
 
 func TestLoadPartialAndInvalid(t *testing.T) {
 	p := setup(t)
-	write(t, p, "theme = \"nord\"\ndefault_mode = \"emacs\"\nimages = \"maybe\"\nimage_max_rows = 0\ntab_width = 2\nsidebar_width = -4\nshow_hidden = true\n")
+	write(t, p, "theme = \"nord\"\ndefault_mode = \"emacs\"\nimages = \"maybe\"\nimage_max_rows = 0\ntab_width = 2\nsidebar_width = -4\n")
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Defaults()
-	want.Theme, want.TabWidth, want.ShowHidden = "nord", 2, true
+	want.Theme, want.TabWidth = "nord", 2
 	if c != want {
 		t.Fatalf("got %+v, want %+v", c, want)
 	}

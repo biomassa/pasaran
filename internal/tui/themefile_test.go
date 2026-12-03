@@ -18,10 +18,7 @@ func TestThemeReloadBringsBackWantedTheme(t *testing.T) {
 	cfg := config.Defaults()
 	cfg.Theme = "desk"
 	theme.Apply(cfg.Theme, true)
-	m, err := New(Options{Config: cfg})
-	if err != nil {
-		t.Fatal(err)
-	}
+	m := testModelOpts(t, "", 80, 20, func(o *Options) { o.Config = cfg })
 	if theme.Current() != "default" {
 		t.Fatal("a missing theme gives default")
 	}

@@ -48,7 +48,7 @@ func (m *Model) followJoplinLink(id string) {
 			m.focus = focusDoc
 		})
 	case typ == item.TypeResource && strings.HasPrefix(mime, "image/") && m.opts.Images != nil:
-		d := &doc{image: true, resID: id, noteTitle: title, buf: buffer.New(""), exists: true}
+		d := &doc{image: true, resID: id, noteTitle: title, buf: buffer.New("")}
 		m.guard(func() {
 			m.pushHistory()
 			m.setDoc(d)

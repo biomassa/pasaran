@@ -20,9 +20,6 @@ import (
 // viewHints is the hint text of view mode.
 const viewHints = "e edit · / search · ] links · T theme · tab sidebar · ? help · q quit"
 
-// emptyHint is the text of the pane when no file is open.
-const emptyHint = "no file open · pick one in the sidebar"
-
 // emptyNotesHint is the text of the empty pane in notes mode.
 const emptyNotesHint = "no note open · pick one in the sidebar"
 
@@ -41,11 +38,8 @@ func (m *Model) view() tea.View {
 	v := tea.NewView(m.screen())
 	v.MouseMode = tea.MouseModeCellMotion // clicks, wheel, and motion while a button is down
 	v.AltScreen = true
-	v.WindowTitle = "mded"
-	if m.notesMode() {
-		v.WindowTitle = "pasaran"
-		v.ReportFocus = true // a FocusMsg starts a sync
-	}
+	v.WindowTitle = "pasaran"
+	v.ReportFocus = true            // a FocusMsg starts a sync
 	if bg := theme.Bg(); bg != "" { // a palette theme sets the terminal background while pasaran runs
 		v.BackgroundColor = theme.C(bg)
 	}
@@ -70,7 +64,7 @@ func (m *Model) screen() string {
 		}
 		sb := m.side()
 		label, room := sb.SortLabel(), max(0, tr.w-7)
-		if m.notesMode() && lipgloss.Width(label) > room && m.nt.Extra != "" {
+		if lipgloss.Width(label) > room && m.nt.Extra != "" {
 			label = m.nt.Extra // the sync state matters more than the sort
 		}
 		title, foot := st.Render(sb.Title()), st.Render(ui.Trunc(label, room))
@@ -80,12 +74,9 @@ func (m *Model) screen() string {
 		panes = append(panes, ui.PaneLinesFoot(title, foot, ui.PadLines(append(make([]string, m.paneGap()), sb.View(tr.w-2, max(1, tr.h-2-m.paneGap()), m.focus == focusTree)...), tr.w-2, tr.h-2), tr.w, border, theme.Border, true))
 	}
 	border := theme.Border
-	docTitle := m.doc.title()
-	if m.notesMode() {
-		docTitle = "" // the note shows its title as the heading of its first line
-		if m.doc.isNote() {
-			docTitle = m.noteState()
-		}
+	docTitle := "" // the note shows its title as the heading of its first line
+	if m.doc.isNote() {
+		docTitle = m.noteState()
 	}
 	title := theme.St(theme.Muted).Bold(true).Render(docTitle)
 	if m.focus == focusDoc {
@@ -118,12 +109,8 @@ func (m *Model) docLines(iw, ph int) []string {
 	for range min(m.paneGap(), ph-len(out)-1) {
 		out = append(out, "")
 	}
-	if d.path == "" && !d.isNote() && len(d.buf.Lines) == 1 && len(d.buf.Lines[0]) == 0 && m.mode == modeView {
-		hint := emptyHint
-		if m.notesMode() {
-			hint = emptyNotesHint
-		}
-		out = append(out, " "+theme.St(theme.Dim).Render(hint))
+	if !d.isNote() && !d.image {
+		out = append(out, " "+theme.St(theme.Dim).Render(emptyNotesHint))
 		return ui.PadLines(out, iw, ph)
 	}
 	th := ph - len(out)
@@ -173,12 +160,6 @@ func (m *Model) position() string {
 // cursor is the position of the text cursor in runes, or -1.
 func (m *Model) promptLine() (text string, cursor int, note string, ok bool) {
 	switch {
-	case m.dlg != nil:
-		q, keys := m.dialogText()
-		return theme.St(theme.Text).Bold(true).Render(q) + "  " + theme.St(theme.Dim).Render(keys), -1, "", true
-	case m.img != nil && m.img.altOn:
-		t, c := m.img.altLine()
-		return t, c, "", true
 	case m.search != nil:
 		t, c := m.search.line()
 		return t, c, m.search.note, true
@@ -212,15 +193,9 @@ func (m *Model) statusLine() string {
 		label = m.km.ModeLabel()
 	}
 	left := theme.St(theme.Accent).Reverse(true).Bold(true).Render(" "+label+" ") + " "
-	path := d.path
-	if path == "" {
-		path = "[new]"
-	}
-	if m.notesMode() {
-		path = ""
-		if d.isNote() {
-			path = d.title()
-		}
+	path := ""
+	if d.isNote() {
+		path = d.title()
 	}
 	left += theme.St(theme.Text).Render(path)
 	if d.buf.Dirty() {
@@ -295,7 +270,7 @@ func (m *Model) hints() string {
 // overlays draws the help and the theme picker over the screen.
 func (m *Model) overlays(screen string) string {
 	drag := m.dragLayer()
-	if m.help == nil && m.themes == nil && m.nbPick == nil && (m.img == nil || m.img.altOn) && m.menu == nil && drag == nil {
+	if m.help == nil && m.themes == nil && m.nbPick == nil && m.img == nil && m.menu == nil && drag == nil {
 		return screen // no overlay: the layer of the screen is not necessary
 	}
 	layers := []*lipgloss.Layer{lipgloss.NewLayer(screen)}
@@ -307,7 +282,7 @@ func (m *Model) overlays(screen string) string {
 		r := m.themeRect()
 		layers = append(layers, lipgloss.NewLayer(m.themeBox()).X(r.x).Y(r.y).Z(2))
 	}
-	if m.img != nil && !m.img.altOn {
+	if m.img != nil {
 		r := m.pickerRect()
 		layers = append(layers, lipgloss.NewLayer(m.pickerBox()).X(r.x).Y(r.y).Z(3))
 	}
@@ -365,10 +340,10 @@ func textWidth(text string, n int) int {
 // document in edit mode. View mode, the popups without a text field, and the dialogs have
 // none.
 func (m *Model) cursor() *tea.Cursor {
-	if m.width == 0 || m.doc == nil || m.dlg != nil || m.help != nil || m.themes != nil || m.nbPick != nil || m.menu != nil {
+	if m.width == 0 || m.doc == nil || m.help != nil || m.themes != nil || m.nbPick != nil || m.menu != nil {
 		return nil
 	}
-	if m.img != nil && !m.img.altOn { // the list of the image picker has no text field
+	if m.img != nil { // the list of the image picker has no text field
 		return nil
 	}
 	row := m.height - 1 // the status line
@@ -376,11 +351,7 @@ func (m *Model) cursor() *tea.Cursor {
 		x := min(textWidth(text, c), max(0, m.width-1))
 		return newCursor(x, row, tea.CursorUnderline)
 	}
-	switch {
-	case m.img != nil:
-		t, c := m.img.altLine()
-		return statusAt(t, c)
-	case m.search != nil:
+	if m.search != nil {
 		t, c := m.search.line()
 		return statusAt(t, c)
 	}

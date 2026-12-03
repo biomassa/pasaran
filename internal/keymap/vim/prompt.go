@@ -371,11 +371,12 @@ func (v *Vim) runEx(line string) {
 	name = strings.TrimSuffix(name, "!")
 	switch name {
 	case "w", "write":
-		if args == "" {
-			v.fx = append(v.fx, keymap.Save())
-		} else {
-			v.fx = append(v.fx, keymap.SaveAs(args))
+		if args != "" { // no file names: a note is not a file
+			v.status("not an editor command: "+rest, true)
+			v.fail()
+			return
 		}
+		v.fx = append(v.fx, keymap.Save())
 	case "q", "quit":
 		switch {
 		case bang:
@@ -387,12 +388,6 @@ func (v *Vim) runEx(line string) {
 		}
 	case "wq", "x", "xit", "exit":
 		v.fx = append(v.fx, keymap.SaveQuit())
-	case "e", "edit":
-		if args == "" {
-			v.status("argument required", true)
-			return
-		}
-		v.fx = append(v.fx, keymap.EditFile(args))
 	case "img":
 		v.fx = append(v.fx, keymap.OpenImagePicker())
 	case "noh", "nohl", "nohlsearch":
