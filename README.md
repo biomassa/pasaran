@@ -173,7 +173,7 @@ Two pasaran programs cannot use the same sync folder at the same time.
 
 The tree shows the notebooks and their notes. `Trash` is at the bottom. `Conflicts` shows only when it has notes.
 
-`ctrl+e` moves the focus between the tree and the note, in all modes. `alt+h` moves the focus to the tree, and `alt+l` to the note.
+`ctrl+`` shows or hides the tree. `ctrl+e` moves the focus between the tree and the note, in all modes. `alt+h` moves the focus to the tree, and `alt+l` to the note. `ctrl+e` and `alt+h` also show a hidden tree.
 
 | Key | Action |
 |---|---|

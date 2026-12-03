@@ -747,3 +747,18 @@ func TestViewTabFocusesSidebar(t *testing.T) {
 		t.Errorf("hints:\n%s", screenText(m))
 	}
 }
+
+func TestToggleTree(t *testing.T) {
+	m := testModel(t, "")
+	press(m, "ctrl+`")
+	if m.showTree || m.focus != focusDoc {
+		t.Fatalf("hide: show %v focus %v", m.showTree, m.focus)
+	}
+	if r := m.docRect(); r.x != 0 {
+		t.Fatalf("the note pane starts at %d", r.x)
+	}
+	press(m, "ctrl+e")
+	if !m.showTree || m.focus != focusTree {
+		t.Fatal("ctrl+e must show the tree")
+	}
+}

@@ -132,6 +132,7 @@ var (
 	}
 	globalHelp = []helpKey{
 		{"", "Everywhere"},
+		{"ctrl+`", "show or hide the tree"},
 		{"ctrl+e", "switch the focus between the tree and the note"},
 		{"alt+h, alt+l", "focus the tree, the note"},
 		{"ctrl+g", "switch the edit flavor"},

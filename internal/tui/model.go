@@ -285,11 +285,11 @@ func (m *Model) update(msg tea.Msg) {
 		m.status("theme "+msg.name+" · saved for the next start", false)
 	case sortSavedMsg:
 		if msg.err != nil {
-			m.status("the sidebar sort was not saved: "+msg.err.Error(), true)
+			m.status("the tree sort was not saved: "+msg.err.Error(), true)
 		}
 	case widthSavedMsg:
 		if msg.err != nil {
-			m.status("the sidebar width was not saved: "+msg.err.Error(), true)
+			m.status("the tree width was not saved: "+msg.err.Error(), true)
 		}
 	case kitty.LoadedMsg:
 		m.imgGen++
@@ -502,7 +502,13 @@ func oneLine(s string) string {
 
 // toggleTree shows or hides the sidebar. Showing it does not move the focus. Hiding it
 // while it has the focus moves the focus to the document.
-func (m *Model) toggleTree() {} // the notebook tree is always visible
+// toggleTree shows or hides the notebook tree. A hidden tree gives the focus to the note.
+func (m *Model) toggleTree() {
+	m.showTree = !m.showTree
+	if !m.showTree && m.focus == focusTree {
+		m.focus = focusDoc
+	}
+}
 
 // focusPane moves the focus. A hidden sidebar shows up when it gets the focus.
 func (m *Model) focusPane(p focusPane) {

@@ -25,6 +25,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - The next start shows the open note, its mode, the focus, the open notebooks, and the cursor position in each note again.
 - A help screen (`?`, `F1`) with the keys of view mode, edit mode, vim mode, the tree, the Insert file picker, and the mouse.
 - `T` opens the theme picker from the tree and the note.
+- `ctrl+`` shows or hides the notebook tree.
 - CI on GitHub Actions: gofmt, go mod tidy, go vet, build, and tests with the race detector.
 
 ### Removed
