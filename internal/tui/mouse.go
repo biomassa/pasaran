@@ -74,7 +74,11 @@ func (m *Model) mouseClick(ms tea.Mouse) {
 		m.focus = focusTree
 		tr := m.treeRect()
 		if r := y - tr.y - 1; r >= 0 && y < tr.y+tr.h-1 {
-			m.treeAction(m.tree.Click(r, dbl))
+			if m.notesMode() {
+				m.noteAction(m.nt.Click(r, dbl))
+			} else {
+				m.treeAction(m.tree.Click(r, dbl))
+			}
 		}
 	case m.docRect().has(x, y):
 		if m.promptOpenExceptFind() {
@@ -286,7 +290,7 @@ func (m *Model) mouseWheel(ms tea.Mouse) {
 		m.relayout() // the point under the pointer is on the new screen
 		m.viewDrag(ms.X, ms.Y)
 	case m.treeRect().has(ms.X, ms.Y):
-		m.tree.Scroll(d)
+		m.side().Scroll(d)
 	case m.docRect().has(ms.X, ms.Y):
 		m.doc.off += d
 	}

@@ -13,11 +13,11 @@ import (
 )
 
 func init() {
-	go func() { // SIGUSR1 appends the goroutine count and stacks to /tmp/mded-goroutines.txt
+	go func() { // SIGUSR1 appends the goroutine count and stacks to /tmp/pasaran-goroutines.txt
 		ch := make(chan os.Signal, 1)
 		signal.Notify(ch, syscall.SIGUSR1)
 		for range ch {
-			f, _ := os.OpenFile("/tmp/mded-goroutines.txt", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+			f, _ := os.OpenFile("/tmp/pasaran-goroutines.txt", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 			fmt.Fprintf(f, "=== %d goroutines\n", runtime.NumGoroutine())
 			pprof.Lookup("goroutine").WriteTo(f, 1)
 			f.Close()

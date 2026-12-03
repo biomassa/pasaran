@@ -1,0 +1,256 @@
+package tui
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/biomassa/pasaran/internal/config"
+)
+
+// copyTree copies the files of src into dst.
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.Walk(src, func(p string, fi os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		out := filepath.Join(dst, rel)
+		if fi.IsDir() {
+			return os.MkdirAll(out, 0o755)
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		f, err := os.Create(out)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = io.Copy(f, in)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fixtureHome makes a home with ~/Dropbox/Apps/Joplin, a copy of the
+// fixture sync folder (password test123).
+func fixtureHome(t *testing.T) (home, target string) {
+	t.Helper()
+	home = t.TempDir()
+	target = filepath.Join(home, "Dropbox", "Apps", "Joplin")
+	copyTree(t, "../joplin/testdata/target", target)
+	return home, target
+}
+
+func TestDropboxRoots(t *testing.T) {
+	home := t.TempDir()
+	if r := dropboxRoots(home); len(r) != 0 {
+		t.Fatalf("roots %v", r)
+	}
+	biz := filepath.Join(home, "Work Box")
+	os.MkdirAll(biz, 0o755)
+	os.MkdirAll(filepath.Join(home, "Library", "CloudStorage", "Dropbox-Personal"), 0o755)
+	os.MkdirAll(filepath.Join(home, "Dropbox"), 0o755)
+	os.MkdirAll(filepath.Join(home, ".dropbox"), 0o755)
+	os.WriteFile(filepath.Join(home, ".dropbox", "info.json"),
+		[]byte(`{"business":{"path":"`+biz+`"}}`), 0o644)
+	got := dropboxRoots(home)
+	want := []string{biz, filepath.Join(home, "Library", "CloudStorage", "Dropbox-Personal"), filepath.Join(home, "Dropbox")}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("roots %v", got)
+	}
+}
+
+func TestFindAndCheckTargets(t *testing.T) {
+	home, target := fixtureHome(t)
+	os.MkdirAll(filepath.Join(home, "Dropbox", "Apps", "Other"), 0o755)
+	got := findTargets(filepath.Join(home, "Dropbox"))
+	if len(got) != 1 || got[0] != target {
+		t.Fatalf("targets %v", got)
+	}
+	if e := checkTarget(target); e != "" {
+		t.Fatal(e)
+	}
+	other := filepath.Join(home, "Dropbox", "Apps", "Other")
+	if e := checkTarget(other); e != "not a Joplin sync folder: "+other {
+		t.Fatal(e)
+	}
+	newer := filepath.Join(home, "newer")
+	os.MkdirAll(newer, 0o755)
+	os.WriteFile(filepath.Join(newer, "info.json"), []byte(`{"version":3,"appMinVersion":"9.0.0"}`), 0o644)
+	if e := checkTarget(newer); e != "this folder needs a newer Joplin (9.0.0)" {
+		t.Fatal(e)
+	}
+}
+
+func TestUnlock(t *testing.T) {
+	_, target := fixtureHome(t)
+	data := t.TempDir()
+	if _, err := Unlock(target, data, "nope", false); err == nil || err.Error() != "wrong password" {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(StoreDir(data, target)); err == nil {
+		t.Fatal("a wrong password must not make a store")
+	}
+	n, err := Unlock(target, data, "test123", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Engine == nil || n.FolderMissing || n.Watch == nil {
+		t.Fatalf("%+v", n)
+	}
+	if _, err := Unlock(target, data, "test123", false); err == nil || err.Error() != "another pasaran has this sync folder open" {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := n.Engine.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	n.Repo.Store().Close()
+
+	// The store needs the same password, and works with the folder gone.
+	if _, err := Unlock(target, data, "nope", false); err == nil || err.Error() != "wrong password" {
+		t.Fatalf("got %v", err)
+	}
+	os.RemoveAll(target)
+	n, err = Unlock(target, data, "test123", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Repo.Store().Close()
+	if !n.FolderMissing || n.Engine != nil {
+		t.Fatalf("%+v", n)
+	}
+	if len(n.Repo.All()) == 0 {
+		t.Fatal("the local copy is empty")
+	}
+}
+
+// drive sends key presses to the app and runs the commands it returns,
+// except quit and the ones that block.
+func drive(t *testing.T, a *App, keys ...string) {
+	t.Helper()
+	for _, k := range keys {
+		var msg tea.Msg = keyOf(k)
+		if len(k) > 1 && !strings.Contains(k, "+") && !isKeyName(k) {
+			msg = nil
+			for _, r := range k {
+				a.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+			}
+		}
+		if msg == nil {
+			continue
+		}
+		_, cmd := a.Update(msg)
+		if a.busy && cmd != nil {
+			a.Update(cmd()) // the unlock
+		}
+	}
+}
+
+func isKeyName(s string) bool {
+	switch s {
+	case "enter", "esc", "tab", "backspace", "up", "down", "left", "right", "space":
+		return true
+	}
+	return false
+}
+
+func TestNewEncryptedFolderFlow(t *testing.T) {
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, "Dropbox", "Apps"), 0o755)
+	var saved string
+	a := NewApp(AppOptions{
+		Options:     Options{Config: config.Defaults()},
+		DataDir:     t.TempDir(),
+		Home:        home,
+		SaveSyncDir: func(d string) error { saved = d; return nil },
+	})
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if a.scr != scrPicker || len(a.pickerRows()) != 3 {
+		t.Fatalf("screen %v rows %v", a.scr, a.pickerRows())
+	}
+	drive(t, a, "down", "down", "enter", "Notes", "enter")
+	want := filepath.Join(home, "Dropbox", "Apps", "Notes")
+	if a.scr != scrEncrypt || saved != want {
+		t.Fatalf("screen %v saved %q err %q", a.scr, saved, a.err)
+	}
+	drive(t, a, "y", "pw1", "enter", "pw2", "enter")
+	if a.err != "the passwords differ" {
+		t.Fatalf("err %q", a.err)
+	}
+	drive(t, a, "pw1", "enter", "pw1", "enter")
+	if a.main == nil {
+		t.Fatalf("not unlocked: %q", a.err)
+	}
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if !strings.Contains(a.View().Content, "notebooks") {
+		t.Fatal("the notes view is not shown")
+	}
+	a.main.nb.Repo.Store().Close()
+	raw, _ := os.ReadFile(filepath.Join(want, "info.json"))
+	if !strings.Contains(string(raw), `"e2ee"`) || !strings.Contains(string(raw), "masterKeys") {
+		t.Fatalf("info.json %s", raw)
+	}
+	if e := checkPassword(want, "pw1"); e != nil {
+		t.Fatal(e)
+	}
+	if e := checkPassword(want, "pw2"); e == nil {
+		t.Fatal("wrong password accepted")
+	}
+}
+
+func TestPickExistingFolderFlow(t *testing.T) {
+	home, target := fixtureHome(t)
+	var saved string
+	a := NewApp(AppOptions{
+		Options:     Options{Config: config.Defaults()},
+		DataDir:     t.TempDir(),
+		Home:        home,
+		SaveSyncDir: func(d string) error { saved = d; return nil },
+	})
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if r := a.pickerRows(); r[0] != "Joplin" {
+		t.Fatalf("rows %v", r)
+	}
+	if !strings.Contains(a.View().Content, "Dropbox: ~/Dropbox") {
+		t.Fatal("no Dropbox header")
+	}
+	drive(t, a, "enter")
+	if saved != target || a.scr != scrPassword {
+		t.Fatalf("saved %q screen %v", saved, a.scr)
+	}
+	drive(t, a, "bad", "enter")
+	if a.err != "wrong password" || a.main != nil {
+		t.Fatalf("err %q", a.err)
+	}
+	drive(t, a, "test123", "enter")
+	if a.main == nil {
+		t.Fatalf("not unlocked: %q", a.err)
+	}
+	a.main.nb.Repo.Store().Close()
+}
+
+func TestMissingFolderFromConfig(t *testing.T) {
+	home := t.TempDir()
+	cfg := config.Defaults()
+	cfg.SyncDir = filepath.Join(home, "gone")
+	a := NewApp(AppOptions{Options: Options{Config: cfg}, DataDir: t.TempDir(), Home: home})
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if a.scr != scrPassword || !strings.Contains(a.View().Content, "the sync folder is missing: ~/gone") {
+		t.Fatal("no missing-folder warning")
+	}
+	drive(t, a, "x", "enter")
+	if !strings.HasPrefix(a.err, "the sync folder is missing") {
+		t.Fatalf("err %q", a.err)
+	}
+}

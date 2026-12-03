@@ -1,4 +1,4 @@
-// Package tui is the bubbletea user interface of mded: the layout, the document pane in
+// Package tui is the bubbletea user interface of pasaran: the layout, the document pane in
 // view mode and edit mode, the sidebar, the status line, the prompts, and the mouse.
 package tui
 
@@ -18,6 +18,7 @@ import (
 	"github.com/biomassa/pasaran/internal/keymap/conv"
 	"github.com/biomassa/pasaran/internal/kitty"
 	"github.com/biomassa/pasaran/internal/markdown"
+	"github.com/biomassa/pasaran/internal/notetree"
 	"github.com/biomassa/pasaran/internal/theme"
 	"github.com/biomassa/pasaran/internal/tree"
 )
@@ -36,6 +37,8 @@ type Options struct {
 	SaveSidebarWidth func(w int) error
 	SaveSidebarSort  func(mode string, desc bool) error
 	OpenURL          func(url string) error
+	// Notes, if set, makes the UI work with Joplin notes instead of files.
+	Notes *Notes
 	// SyncLoad reads files at once, not in the background. Tests use it, because they do
 	// not run the commands that Update returns.
 	SyncLoad bool
@@ -96,6 +99,15 @@ type Model struct {
 	cfg      config.Config
 	cache    *markdown.Cache
 	tree     *tree.Tree
+	// The Joplin notes: nt is the notebook tree, nil in file mode.
+	nt     *notetree.Tree
+	nb     *Notes
+	nbPick *notebookPicker
+	// autosave, undo of the trash, and sync state (see notes.go)
+	autoVer, autoSeq   int
+	undoID             string
+	undoSeq, syncSeq   int
+	syncing, syncAgain bool
 
 	width, height int
 	// loadGen counts the loads. onLoad is what the current load does with the document,
@@ -189,6 +201,15 @@ func New(o Options) (*Model, error) {
 		imgTried:  map[string]bool{},
 		shown:     new(atomic.Int64),
 	}
+	if o.Notes != nil {
+		m.nb = o.Notes
+		m.nt = notetree.New()
+		m.nt.SetSort(cfg.SidebarSort, cfg.SidebarSortDesc)
+		m.refreshTree()
+		m.doc = blankDoc()
+		m.showTree, m.focus = true, focusTree
+		return m, nil
+	}
 	root, file := ".", ""
 	if o.Path != "" {
 		st, err := os.Stat(o.Path)
@@ -234,6 +255,7 @@ func (m *Model) Cleanup() string {
 // Init asks the terminal for its background color.
 func (m *Model) Init() tea.Cmd {
 	cmds := append(m.cmds, tea.RequestBackgroundColor) // the load of the start file
+	cmds = append(cmds, m.notesInit()...)
 	m.cmds = nil
 	return tea.Batch(cmds...)
 }
@@ -254,7 +276,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.frameDue = false
 	}
 	m.held = false
-	m.update(msg)
+	if !m.notesUpdate(msg) {
+		m.update(msg)
+	}
+	m.afterUpdate()
 	m.relayout()
 	cmds := m.cmds
 	m.cmds = nil
@@ -350,7 +375,7 @@ func (m *Model) promptOpen() bool {
 	if m.search != nil || m.find != nil {
 		return true
 	}
-	if _, on := m.tree.Prompt(); on {
+	if _, on := m.side().Prompt(); on {
 		return true
 	}
 	if m.mode == modeEdit && m.focus == focusDoc && m.km != nil {
@@ -369,6 +394,18 @@ func (m *Model) key(msg tea.KeyPressMsg) {
 	}
 	if m.dlg != nil {
 		m.dialogKey(k)
+		return
+	}
+	if m.nbPick != nil {
+		if k == "ctrl+q" {
+			m.nbPick = nil
+		} else {
+			m.notebookPickerKey(msg)
+			return
+		}
+	}
+	if k == "f5" && m.notesMode() {
+		m.startSync()
 		return
 	}
 	if k == "ctrl+q" {
@@ -458,7 +495,7 @@ func (m *Model) paste(text string) {
 		m.search.insert(text)
 		m.searchUpdate()
 	case m.focus == focusTree:
-		if _, on := m.tree.Prompt(); on {
+		if _, on := m.side().Prompt(); on {
 			for _, r := range oneLine(text) { // the tree has no paste: send the runes as keys
 				m.treeKey(tea.KeyPressMsg{Code: r, Text: string(r)})
 			}
@@ -488,6 +525,9 @@ func oneLine(s string) string {
 // toggleTree shows or hides the sidebar. Showing it does not move the focus. Hiding it
 // while it has the focus moves the focus to the document.
 func (m *Model) toggleTree() {
+	if m.notesMode() {
+		return // the notebook tree is always visible
+	}
 	m.showTree = !m.showTree
 	if !m.showTree && m.focus == focusTree {
 		m.focus = focusDoc
@@ -504,6 +544,10 @@ func (m *Model) focusPane(p focusPane) {
 
 // treeKey sends a key to the sidebar and runs its action.
 func (m *Model) treeKey(msg tea.KeyPressMsg) {
+	if m.notesMode() {
+		m.noteTreeKey(msg)
+		return
+	}
 	act, cmd := m.tree.HandleKey(msg)
 	m.cmd(cmd)
 	m.treeAction(act)
@@ -596,13 +640,24 @@ func (m *Model) setDoc(d *doc) {
 	m.find, m.search = nil, nil
 	m.itemSel, m.srchPos = -1, false
 	m.follow = false
-	if d.abs != "" {
+	if d.abs != "" && m.tree != nil {
 		m.tree.SetOpen(d.abs)
+	}
+	if m.notesMode() {
+		m.nt.SetOpen(d.noteID)
 	}
 }
 
 // guard runs then now, or after the user decided about unsaved changes.
 func (m *Model) guard(then func()) {
+	if m.notesMode() {
+		// Notes save by themselves: save now instead of asking.
+		if m.doc.isNote() && !m.saveNote() {
+			return
+		}
+		then()
+		return
+	}
 	if m.doc.buf.Dirty() {
 		m.dlg = &dialog{then: then}
 		return
@@ -644,6 +699,9 @@ func (m *Model) back() {
 
 // save writes the document to its file. It reports whether it wrote.
 func (m *Model) save() bool {
+	if m.notesMode() {
+		return m.saveNote()
+	}
 	d := m.doc
 	if d.path == "" {
 		m.status("no file name", true)
@@ -778,7 +836,11 @@ func (m *Model) switchFlavor() {
 // of the document.
 func (m *Model) enterEdit(at *[2]int) {
 	d := m.doc
-	if d.path == "" { // a document without a file has no edit mode
+	if d.readonly {
+		m.status("this note is locked in Joplin: read-only", true)
+		return
+	}
+	if d.path == "" && !d.isNote() { // a document without a file has no edit mode
 		return
 	}
 	if d.image {
@@ -811,6 +873,9 @@ func (m *Model) leaveEdit() {
 		return
 	}
 	d := m.doc
+	if m.notesMode() && !m.saveNote() {
+		return
+	}
 	top := m.topLine()
 	d.editRow, d.editCol = d.buf.Row, d.buf.Col
 	d.buf.ClearSel()
@@ -832,11 +897,17 @@ func (m *Model) apply(effects []keymap.Effect) {
 		case keymap.KindReadClipboard:
 			m.cmd(tea.ReadClipboard)
 		case keymap.KindSave:
-			m.save()
+			if m.notesMode() && m.mode == modeEdit {
+				m.leaveEdit() // saves, then view mode
+			} else {
+				m.save()
+			}
 		case keymap.KindSaveAs:
 			m.saveAs(e.Path)
 		case keymap.KindQuit:
-			if m.doc.buf.Dirty() {
+			if m.notesMode() {
+				m.askQuit()
+			} else if m.doc.buf.Dirty() {
 				m.status("unsaved changes · :q! discards · :wq saves", true)
 			} else {
 				m.quit()
@@ -902,7 +973,11 @@ func (m *Model) editKey(msg tea.KeyPressMsg) {
 	}
 	k := msg.String()
 	if k == "ctrl+s" && m.vimFlavor && m.normal() {
-		m.save()
+		if m.notesMode() {
+			m.leaveEdit()
+		} else {
+			m.save()
+		}
 		return
 	}
 	m.apply(m.km.Handle(b, keymap.Key{Name: k, Text: msg.Text}, m.bodyW(), m.textH()))

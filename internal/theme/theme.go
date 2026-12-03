@@ -1,4 +1,4 @@
-// Package theme holds the color themes of mded: the palettes, the derived colors, and the
+// Package theme holds the color themes of pasaran: the palettes, the derived colors, and the
 // markdown styles that depend on them.
 package theme
 

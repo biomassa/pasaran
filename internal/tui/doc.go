@@ -43,7 +43,16 @@ type doc struct {
 	// is a scroll request in rows that relayout carries out, and toEnd asks for the end.
 	top, sub, off int
 	toEnd         bool
+
+	// A Joplin note: noteID is its id, or "" for a new note that has no
+	// text yet and goes into the notebook newIn.
+	noteID, newIn, noteTitle string
+	readonly                 bool   // a locked or undecrypted note
+	roLabel                  string // why it is read-only, for the pane title
 }
+
+// isNote reports whether the document is a Joplin note.
+func (d *doc) isNote() bool { return d.noteID != "" || d.newIn != "" }
 
 // markdownExt lists the file extensions that open as markdown.
 var markdownExt = map[string]bool{".md": true, ".markdown": true, ".mdown": true, ".mkd": true}
@@ -56,6 +65,12 @@ func isImage(path string) bool    { return imageExt[strings.ToLower(filepath.Ext
 
 // title returns the text for the title of the document pane.
 func (d *doc) title() string {
+	if d.isNote() {
+		if d.noteTitle == "" {
+			return "(untitled)"
+		}
+		return d.noteTitle
+	}
 	if d.path == "" {
 		return "[new]"
 	}
@@ -174,7 +189,7 @@ func writeFile(path string, data []byte) error {
 	if st, err := os.Stat(target); err == nil {
 		perm = st.Mode().Perm()
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), ".mded-*")
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".pasaran-*")
 	if err != nil {
 		return err
 	}

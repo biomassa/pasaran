@@ -73,7 +73,7 @@ func (m *Model) openImagePicker() {
 		dir = "."
 	}
 	p := &imagePicker{info: map[string]imgInfo{}}
-	if err := p.setDir(dir, m.tree.ShowHidden()); err != nil {
+	if err := p.setDir(dir, m.showHidden()); err != nil {
 		m.status("cannot read "+dir+": "+errText(err), true)
 		return
 	}
@@ -246,7 +246,7 @@ func (m *Model) pickerUp() {
 		return
 	}
 	from := filepath.Base(p.dir)
-	if err := p.setDir(parent, m.tree.ShowHidden()); err != nil {
+	if err := p.setDir(parent, m.showHidden()); err != nil {
 		m.status("cannot read "+parent+": "+errText(err), true)
 		return
 	}
@@ -267,7 +267,7 @@ func (m *Model) pickerEnter(dirOnly bool) {
 		m.pickerUp()
 	case e.dir:
 		dir := filepath.Join(p.dir, e.name)
-		if err := p.setDir(dir, m.tree.ShowHidden()); err != nil {
+		if err := p.setDir(dir, m.showHidden()); err != nil {
 			m.status("cannot read "+dir+": "+errText(err), true)
 		}
 	case !dirOnly:

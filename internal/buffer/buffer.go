@@ -1,4 +1,4 @@
-// Package buffer is the text buffer of mded. It holds the lines, the cursor, the selection,
+// Package buffer is the text buffer of pasaran. It holds the lines, the cursor, the selection,
 // the undo stacks, and the search state. It has no dependency on the terminal libraries.
 //
 // One rule keeps undo cheap: code never changes a line in place. A line is a []rune that
@@ -111,6 +111,9 @@ func (b *Buffer) Dirty() bool { return b.ver != b.savedVer }
 
 // MarkSaved records the current text as the saved text.
 func (b *Buffer) MarkSaved() { b.savedVer = b.ver }
+
+// Ver returns the version of the text: it changes with each change, undo, and redo.
+func (b *Buffer) Ver() int { return b.ver }
 
 // touch counts a change of the text and gives the text a new version.
 func (b *Buffer) touch() {

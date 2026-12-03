@@ -1,4 +1,4 @@
-// Package version gives the version of the mded program.
+// Package version gives the version of the pasaran program.
 package version
 
 import (

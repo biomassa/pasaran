@@ -1,4 +1,4 @@
-// Command mded is a markdown viewer and editor for the terminal.
+// Command pasaran is a Joplin notes client for the terminal.
 package main
 
 import (
@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 
@@ -38,13 +39,14 @@ func run(args []string) int {
 	// stop processes for lack of memory.
 	debug.SetMemoryLimit(2 << 30)
 	var usage bytes.Buffer
-	fs := flag.NewFlagSet("mded", flag.ContinueOnError)
+	fs := flag.NewFlagSet("pasaran", flag.ContinueOnError)
 	fs.SetOutput(&usage)
 	vimMode := fs.Bool("vim", false, "start with vim edit mode")
 	themeName := fs.String("theme", "", "use theme `NAME` for this run")
 	showVersion := fs.Bool("version", false, "print the version and exit")
+	pickFolder := fs.Bool("pick-folder", false, "choose the Joplin sync folder again")
 	fs.Usage = func() {
-		fmt.Fprintln(&usage, "usage: mded [flags] [FILE|DIR]")
+		fmt.Fprintln(&usage, "usage: pasaran [flags]")
 		fs.PrintDefaults()
 	}
 	switch err := fs.Parse(args); err {
@@ -57,11 +59,11 @@ func run(args []string) int {
 		return 2
 	}
 	if *showVersion {
-		fmt.Println("mded", version.String())
+		fmt.Println("pasaran", version.String())
 		return 0
 	}
-	if fs.NArg() > 1 {
-		fmt.Fprintln(os.Stderr, "mded: too many arguments")
+	if fs.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "pasaran: too many arguments")
 		fs.Usage()
 		fmt.Fprint(os.Stderr, usage.String())
 		return 2
@@ -69,11 +71,11 @@ func run(args []string) int {
 
 	cfg, err := config.Load()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "mded: warning:", err)
+		fmt.Fprintln(os.Stderr, "pasaran: warning:", err)
 	}
 	if *themeName != "" {
 		if !validTheme(*themeName) {
-			fmt.Fprintf(os.Stderr, "mded: unknown theme %q\nthemes:\n  %s\n", *themeName, strings.Join(theme.Names(), "\n  "))
+			fmt.Fprintf(os.Stderr, "pasaran: unknown theme %q\nthemes:\n  %s\n", *themeName, strings.Join(theme.Names(), "\n  "))
 			return 2
 		}
 		cfg.Theme = *themeName
@@ -85,9 +87,6 @@ func run(args []string) int {
 		Vim:    *vimMode,
 		NewVim: func(tabWidth int) keymap.Keymap { return vim.New(tabWidth) },
 	}
-	if fs.NArg() == 1 {
-		opts.Path = fs.Arg(0)
-	}
 	progOpts := []tea.ProgramOption{tea.WithFPS(tui.FPS)}
 	if kitty.Supported(cfg.Images) {
 		w, h := kitty.CellSize()
@@ -95,17 +94,23 @@ func run(args []string) int {
 		// The image id is a color. A downsampled color would give another id.
 		progOpts = append(progOpts, tea.WithColorProfile(colorprofile.TrueColor))
 	}
-	m, err := tui.New(opts)
+	home, err := os.UserHomeDir()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "mded:", err)
+		fmt.Fprintln(os.Stderr, "pasaran:", err)
 		return 1
 	}
+	m := tui.NewApp(tui.AppOptions{
+		Options:    opts,
+		PickFolder: *pickFolder,
+		DataDir:    dataDir(home),
+		Home:       home,
+	})
 	_, err = tea.NewProgram(m, progOpts...).Run()
 	if s := m.Cleanup(); s != "" {
 		os.Stdout.WriteString(s)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "mded:", err)
+		fmt.Fprintln(os.Stderr, "pasaran:", err)
 		return 1
 	}
 	return 0
@@ -119,4 +124,12 @@ func validTheme(name string) bool {
 		}
 	}
 	return false
+}
+
+// dataDir is where the local copies of the notes live.
+func dataDir(home string) string {
+	if d := os.Getenv("XDG_DATA_HOME"); d != "" && filepath.IsAbs(d) {
+		return filepath.Join(d, "pasaran")
+	}
+	return filepath.Join(home, ".local", "share", "pasaran")
 }
