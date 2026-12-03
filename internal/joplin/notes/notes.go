@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/biomassa/pasaran/internal/joplin/item"
@@ -74,8 +75,10 @@ type State struct {
 	LastSync int64  `json:"last_sync,omitempty"`
 }
 
-// Repo is the local copy.
+// Repo is the local copy. Its methods do not lock: the UI and the sync
+// engine hold Mu around every use.
 type Repo struct {
+	Mu    sync.Mutex
 	st    *store.Store
 	items map[string]*item.Item
 	State State
@@ -499,4 +502,25 @@ func (r *Repo) PutBlob(id string, data []byte) error { return r.st.PutBlob(id, d
 func (r *Repo) NeedsUpload(it *item.Item) bool {
 	e := r.State.Sync[it.ID()]
 	return e == nil || e.SyncTime == 0 || e.Force || e.SyncTime < it.GetTime("updated_time")
+}
+
+// ConflictCopy saves a copy of a note as a conflict note: a new id,
+// is_conflict=1 and conflict_original_id=originalID (which may be "" when
+// the original was deleted), in the same notebook, with the timestamps of
+// the copied note.
+func (r *Repo) ConflictCopy(src *item.Item, originalID string) (*item.Item, error) {
+	c := src.Clone()
+	c.HasTitle = true
+	c.Set("id", NewID())
+	c.Set("is_conflict", "1")
+	c.Set("conflict_original_id", originalID)
+	c.Set("is_shared", "0")
+	c.Set("share_id", "")
+	return c, r.Put(c)
+}
+
+// IsLocalOnlyConflict reports whether a note is a conflict copy that is
+// never uploaded: one whose original was deleted.
+func IsLocalOnlyConflict(it *item.Item) bool {
+	return it.Type() == item.TypeNote && it.Get("is_conflict") == "1" && it.Get("conflict_original_id") == ""
 }

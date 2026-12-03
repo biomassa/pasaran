@@ -91,6 +91,22 @@ func (d *Dir) List(dir string) ([]Stat, error) {
 	return out, nil
 }
 
+// Stat describes one path.
+func (d *Dir) Stat(p string) (Stat, error) {
+	full, err := d.full(p)
+	if err != nil {
+		return Stat{}, err
+	}
+	info, err := os.Stat(full)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Stat{}, ErrNotFound
+	}
+	if err != nil {
+		return Stat{}, err
+	}
+	return Stat{Path: p, IsDir: info.IsDir(), Size: info.Size(), ModTime: info.ModTime()}, nil
+}
+
 // Get returns the content of a file.
 func (d *Dir) Get(p string) ([]byte, error) {
 	full, err := d.full(p)
