@@ -743,7 +743,7 @@ func TestViewTabFocusesSidebar(t *testing.T) {
 	if _, ok := m.selectedItem(); !ok || m.focus != focusDoc {
 		t.Error("] did not select the checkbox")
 	}
-	if !strings.Contains(screenText(m), "] links") || !strings.Contains(screenText(m), "tab sidebar") {
+	if !strings.Contains(screenText(m), "] links") || !strings.Contains(screenText(m), "tab tree") {
 		t.Errorf("hints:\n%s", screenText(m))
 	}
 }

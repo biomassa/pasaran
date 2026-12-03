@@ -18,10 +18,10 @@ import (
 )
 
 // viewHints is the hint text of view mode.
-const viewHints = "e edit · / search · ] links · T theme · tab sidebar · ? help · q quit"
+const viewHints = "e edit · / search · ] links · T theme · tab tree · ? help · q quit"
 
 // emptyNotesHint is the text of the empty pane in notes mode.
-const emptyNotesHint = "no note open · pick one in the sidebar"
+const emptyNotesHint = "no note open · pick one in the tree"
 
 // View draws the screen. It only reads the state that Update built.
 func (m *Model) View() tea.View {
