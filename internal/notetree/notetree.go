@@ -5,6 +5,7 @@
 package notetree
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -119,10 +120,13 @@ func (n *node) title() string {
 	return n.e.Title
 }
 
+// row is a line of the tree. A row with no node is the empty row before a top-level entry.
 type row struct {
 	n     *node
 	depth int
 }
+
+func (r row) gap() bool { return r.n == nil }
 
 type mode int
 
@@ -399,7 +403,12 @@ func (t *Tree) vis() []row {
 	t.rows = t.rows[:0]
 	q := strings.ToLower(t.filter)
 	for _, n := range t.roots {
+		// An empty row goes before each top-level entry but the first.
+		before := len(t.rows)
 		t.flatten(n, 0, q)
+		if before > 0 && len(t.rows) > before {
+			t.rows = slices.Insert(t.rows, before, row{})
+		}
 	}
 	t.dirty = false
 	t.cursor = t.indexOf(t.cursorKey)
@@ -419,7 +428,11 @@ func (t *Tree) indexOf(key string) int {
 			}
 		}
 	}
-	return max(0, min(t.cursor, len(t.rows)-1))
+	i := max(0, min(t.cursor, len(t.rows)-1))
+	if i < len(t.rows) && t.rows[i].gap() {
+		i++ // the entry after an empty row
+	}
+	return i
 }
 
 func (t *Tree) current() *node {
@@ -436,6 +449,13 @@ func (t *Tree) moveTo(i int) {
 		return
 	}
 	i = max(0, min(i, len(rows)-1))
+	if rows[i].gap() { // go on in the direction of the move; a gap is never first or last
+		if i > t.cursor {
+			i++
+		} else {
+			i--
+		}
+	}
 	t.cursor = i
 	t.cursorKey = rows[i].n.key
 	t.follow = true
@@ -781,7 +801,7 @@ func (t *Tree) Click(y int, double bool) Action {
 	}
 	i := t.top + y
 	rows := t.vis()
-	if y < 0 || i >= len(rows) {
+	if y < 0 || i >= len(rows) || rows[i].gap() {
 		return Action{}
 	}
 	t.moveTo(i)
@@ -815,14 +835,21 @@ func info(n *node) RowInfo {
 	}
 }
 
-// InfoAt describes row y of the last View. ok is false below the rows.
+// InfoAt describes row y of the last View. ok is false below the rows and on an empty row.
 func (t *Tree) InfoAt(y int) (RowInfo, bool) {
 	i := t.top + y
 	rows := t.vis()
-	if y < 0 || i >= len(rows) {
+	if y < 0 || i >= len(rows) || rows[i].gap() {
 		return RowInfo{}, false
 	}
 	return info(rows[i].n), true
+}
+
+// GapAt reports whether row y of the last View is an empty row between top-level entries.
+func (t *Tree) GapAt(y int) bool {
+	i := t.top + y
+	rows := t.vis()
+	return y >= 0 && i < len(rows) && rows[i].gap()
 }
 
 // Info describes the item with an id.
@@ -839,7 +866,7 @@ func (t *Tree) Info(id string) (RowInfo, bool) {
 func (t *Tree) RowAt(y int) string {
 	i := t.top + y
 	rows := t.vis()
-	if y < 0 || i >= len(rows) {
+	if y < 0 || i >= len(rows) || rows[i].gap() {
 		return ""
 	}
 	return rows[i].n.key
@@ -951,6 +978,10 @@ func (t *Tree) View(w, h int, focused bool) []string {
 			if idx == len(rows) && !notebooks && t.filter == "" {
 				out[i] = ui.Pad(lipgloss.NewStyle().Foreground(theme.C(theme.Dim)).Render("  no notebooks · A makes one"), w, lipgloss.NewStyle())
 			}
+			continue
+		}
+		if rows[idx].gap() {
+			out[i] = strings.Repeat(" ", max(w, 0))
 			continue
 		}
 		target := t.DropTarget != "" && rows[idx].n.key == t.DropTarget

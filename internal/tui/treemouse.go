@@ -307,7 +307,7 @@ func (m *Model) treeDrop(x, y int) {
 			m.moveNoteItem(d.id, in.ParentID, m.itemTitle(in.ParentID))
 			return
 		}
-	case !onRow && tr.has(x, y) && y < tr.y+tr.h-1 && src.ParentID != "":
+	case !onRow && tr.has(x, y) && y < tr.y+tr.h-1 && src.ParentID != "" && !m.nt.GapAt(y-tr.y-1-m.paneGap()):
 		// The empty area below the rows: the top level.
 		if src.Note {
 			m.status("a note must be in a notebook", true)

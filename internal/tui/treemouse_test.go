@@ -151,6 +151,22 @@ func TestTreeDrag(t *testing.T) {
 		t.Fatalf("status %q", m.msg)
 	}
 
+	// Onto an empty row between top-level entries: cancelled.
+	gy := -1
+	tr := m.treeRect()
+	for r := 0; r < tr.h && gy < 0; r++ {
+		if m.nt.GapAt(r) {
+			gy = tr.y + 1 + m.paneGap() + r
+		}
+	}
+	if gy < 0 {
+		t.Fatal("no empty row")
+	}
+	tdragTo(a, 4, treeRowY(t, a, m, child.ID()), 4, gy)
+	if m.nb.Repo.Get(child.ID()).ParentID() != "" || m.msg != "move cancelled · drop on a notebook" {
+		t.Fatalf("gap drop: status %q", m.msg)
+	}
+
 	// Onto Trash.
 	tdragTo(a, 4, treeRowY(t, a, m, n.ID()), 4, treeRowY(t, a, m, "trash"))
 	if m.nb.Repo.Get(n.ID()).GetInt("deleted_time") == 0 || !strings.HasPrefix(m.msg, "moved dragged to Trash") {
