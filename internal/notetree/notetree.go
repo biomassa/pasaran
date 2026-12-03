@@ -162,6 +162,8 @@ type Tree struct {
 	target string // the key that a prompt or question works on
 	// Extra is shown after the sort in the bottom border, for the sync state.
 	Extra string
+	// DropTarget is the key of the row that a drag would drop on, drawn as selected.
+	DropTarget string
 }
 
 // New returns an empty tree.
@@ -768,6 +770,48 @@ func (t *Tree) Click(y int, double bool) Action {
 	return Action{}
 }
 
+// RowInfo describes a row of the tree.
+type RowInfo struct {
+	ID       string // the item id, or "trash" / "conflicts" for the fixed entries
+	ParentID string // the notebook of the item
+	Title    string
+	Notebook bool
+	Note     bool
+	Trash    bool // the Trash entry itself
+	InTrash  bool // an item in Trash
+	Fixed    bool // Trash or Conflicts
+}
+
+// info describes a node.
+func info(n *node) RowInfo {
+	return RowInfo{
+		ID: n.key, ParentID: n.e.ParentID, Title: n.title(),
+		Notebook: n.kind == kindNotebook, Note: n.kind == kindNote,
+		Trash:   n.kind == kindTrash,
+		InTrash: n.inTrash && n.kind != kindTrash,
+		Fixed:   n.kind == kindTrash || n.kind == kindConflicts,
+	}
+}
+
+// InfoAt describes row y of the last View. ok is false below the rows.
+func (t *Tree) InfoAt(y int) (RowInfo, bool) {
+	i := t.top + y
+	rows := t.vis()
+	if y < 0 || i >= len(rows) {
+		return RowInfo{}, false
+	}
+	return info(rows[i].n), true
+}
+
+// Info describes the item with an id.
+func (t *Tree) Info(id string) (RowInfo, bool) {
+	n := t.byKey[id]
+	if n == nil {
+		return RowInfo{}, false
+	}
+	return info(n), true
+}
+
 // RowAt returns the item id at row y of the last View ("trash" and
 // "conflicts" for the fixed entries), or "".
 func (t *Tree) RowAt(y int) string {
@@ -887,7 +931,8 @@ func (t *Tree) View(w, h int, focused bool) []string {
 			}
 			continue
 		}
-		out[i] = t.line(rows[idx], w, idx == t.cursor, focused)
+		target := t.DropTarget != "" && rows[idx].n.key == t.DropTarget
+		out[i] = t.line(rows[idx], w, idx == t.cursor || target, focused || target)
 	}
 	return out
 }

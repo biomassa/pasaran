@@ -581,21 +581,27 @@ func (m *Model) pickNotebook(p *notebookPicker, id, title string) {
 	case pickNewNote:
 		m.newNote(id)
 	case pickMove:
-		if m.doc.noteID == p.itemID {
-			m.saveNote()
-		}
-		name := m.itemTitle(p.itemID)
-		unlock := m.lockRepo()
-		err := m.nb.Repo.Move(p.itemID, id)
-		unlock()
-		if err != nil && err.Error() == "notes: a note must be in a notebook" {
-			m.status("a note must be in a notebook", true)
-			return
-		}
-		m.afterChange(err, "moved "+name+" to "+title)
-		if err == nil {
-			m.nt.Select(p.itemID)
-		}
+		m.moveNoteItem(p.itemID, id, title)
+	}
+}
+
+// moveNoteItem moves a note or a notebook into the notebook parentID ("" for the top level),
+// whose name is title.
+func (m *Model) moveNoteItem(itemID, parentID, title string) {
+	if m.doc.noteID == itemID {
+		m.saveNote()
+	}
+	name := m.itemTitle(itemID)
+	unlock := m.lockRepo()
+	err := m.nb.Repo.Move(itemID, parentID)
+	unlock()
+	if err != nil && err.Error() == "notes: a note must be in a notebook" {
+		m.status("a note must be in a notebook", true)
+		return
+	}
+	m.afterChange(err, "moved "+name+" to "+title)
+	if err == nil {
+		m.nt.Select(itemID)
 	}
 }
 

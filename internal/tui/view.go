@@ -294,7 +294,8 @@ func (m *Model) hints() string {
 
 // overlays draws the help and the theme picker over the screen.
 func (m *Model) overlays(screen string) string {
-	if m.help == nil && m.themes == nil && m.nbPick == nil && (m.img == nil || m.img.altOn) {
+	drag := m.dragLayer()
+	if m.help == nil && m.themes == nil && m.nbPick == nil && (m.img == nil || m.img.altOn) && m.menu == nil && drag == nil {
 		return screen // no overlay: the layer of the screen is not necessary
 	}
 	layers := []*lipgloss.Layer{lipgloss.NewLayer(screen)}
@@ -313,6 +314,13 @@ func (m *Model) overlays(screen string) string {
 	if m.nbPick != nil {
 		r := m.pickerBoxRect()
 		layers = append(layers, lipgloss.NewLayer(m.notebookPickerBox()).X(r.x).Y(r.y).Z(4))
+	}
+	if m.menu != nil {
+		r := m.menuRect()
+		layers = append(layers, lipgloss.NewLayer(m.menuBox()).X(r.x).Y(r.y).Z(5))
+	}
+	if drag != nil {
+		layers = append(layers, drag)
 	}
 	if len(layers) == 1 {
 		return screen
@@ -357,7 +365,7 @@ func textWidth(text string, n int) int {
 // document in edit mode. View mode, the popups without a text field, and the dialogs have
 // none.
 func (m *Model) cursor() *tea.Cursor {
-	if m.width == 0 || m.doc == nil || m.dlg != nil || m.help != nil || m.themes != nil || m.nbPick != nil {
+	if m.width == 0 || m.doc == nil || m.dlg != nil || m.help != nil || m.themes != nil || m.nbPick != nil || m.menu != nil {
 		return nil
 	}
 	if m.img != nil && !m.img.altOn { // the list of the image picker has no text field

@@ -185,6 +185,9 @@ type Model struct {
 	cmds     []tea.Cmd
 	quitting bool
 
+	menu  *ctxMenu  // the open right-click menu
+	tdrag *treeDrag // a press on a tree item that may become a drag
+
 	openDir   string // the directory of the resources opened with the system app, or ""
 	attachDir string // the directory of the last file that ctrl+p attached
 }
@@ -418,6 +421,13 @@ func (m *Model) key(msg tea.KeyPressMsg) {
 	if m.dlg != nil {
 		m.dialogKey(k)
 		return
+	}
+	if m.menu != nil {
+		if k != "ctrl+q" {
+			m.menuKey(msg)
+			return
+		}
+		m.menu = nil
 	}
 	if m.nbPick != nil {
 		if k == "ctrl+q" {

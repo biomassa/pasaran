@@ -45,6 +45,13 @@ func (m *Model) mouseClick(ms tea.Mouse) {
 	switch {
 	case m.quitting || m.dlg != nil:
 		return
+	case m.menu != nil:
+		if ms.Button == tea.MouseLeft {
+			m.menuClick(x, y)
+		} else {
+			m.menu = nil
+		}
+		return
 	case m.img != nil:
 		if ms.Button == tea.MouseLeft {
 			m.imageClick(x, y, dbl)
@@ -56,6 +63,15 @@ func (m *Model) mouseClick(ms tea.Mouse) {
 	case m.help != nil:
 		if !m.helpRect().has(x, y) {
 			m.help = nil
+		}
+		return
+	}
+	if ms.Button == tea.MouseRight && m.notesMode() && !m.promptOpen() && m.nbPick == nil {
+		switch {
+		case m.treeRect().has(x, y):
+			m.treeRightClick(x, y)
+		case m.docRect().has(x, y):
+			m.paneRightClick(x, y)
 		}
 		return
 	}
@@ -76,6 +92,9 @@ func (m *Model) mouseClick(ms tea.Mouse) {
 		if r := y - tr.y - 1 - m.paneGap(); r >= 0 && y < tr.y+tr.h-1 {
 			if m.notesMode() {
 				m.noteAction(m.nt.Click(r, dbl))
+				if !dbl && m.nbPick == nil {
+					m.treePress(x, y, r)
+				}
 			} else {
 				m.treeAction(m.tree.Click(r, dbl))
 			}
@@ -226,6 +245,8 @@ func (m *Model) viewClick(x, y int, dbl bool) {
 
 func (m *Model) mouseMotion(ms tea.Mouse) {
 	switch {
+	case m.tdrag != nil:
+		m.treeDragMotion(ms.X, ms.Y)
 	case m.dragBorder:
 		m.sidebarW = max(8, min(ms.X+1, m.width-minDocWidth))
 		m.dragWidth = m.sidebarW
@@ -254,6 +275,10 @@ func (m *Model) mouseMotion(ms tea.Mouse) {
 
 func (m *Model) mouseRelease(ms tea.Mouse) {
 	m.dragSel = false
+	if m.tdrag != nil {
+		m.treeDrop(ms.X, ms.Y)
+		return
+	}
 	if m.vsel.drag {
 		m.viewRelease()
 		return
