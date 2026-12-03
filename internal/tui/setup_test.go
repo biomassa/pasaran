@@ -276,3 +276,32 @@ func TestNarrowTreeKeepsSyncState(t *testing.T) {
 		t.Fatal("the narrow label must keep the sync state")
 	}
 }
+
+func TestNotesPaneGap(t *testing.T) {
+	home, _ := fixtureHome(t)
+	a := NewApp(AppOptions{Options: Options{Config: config.Defaults()}, DataDir: t.TempDir(), Home: home, SaveSyncDir: func(string) error { return nil }})
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	drive(t, a, "enter", "test123", "enter")
+	m := a.main
+	defer m.nb.Repo.Store().Close()
+	rep, err := m.nb.Engine.Sync(t.Context())
+	a.Update(syncDoneMsg{rep, err})
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	m.openNote(m.nt.Current()) // a notebook: no note
+	m.nt.Expand(m.nt.Current())
+	m.refreshTree()
+	// Click the third row: Top, Child, Hello note.
+	a.Update(tea.MouseClickMsg{X: 3, Y: 1 + 1 + 2, Button: tea.MouseLeft})
+	if it := m.nb.Repo.Get(m.nt.Current()); it == nil || it.Title != "Hello note" {
+		t.Fatalf("clicked %q", m.nt.Current())
+	}
+	m.openNote(m.nt.Current())
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	lines := screenLines(a.main)
+	if strings.Trim(lines[1], " │") != "" || !strings.Contains(lines[2], "Top") {
+		t.Fatalf("tree rows:\n%s", strings.Join(lines[:8], "\n"))
+	}
+	if !strings.Contains(lines[2], "Hello note") {
+		t.Fatalf("note text must start on row 2:\n%s", strings.Join(lines[:8], "\n"))
+	}
+}

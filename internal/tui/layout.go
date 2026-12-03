@@ -45,8 +45,18 @@ func (m *Model) textW() int { return max(1, m.docRect().w-4) }
 // bodyW is the text width of a row that is not a heading bar: textW less the indent.
 func (m *Model) bodyW() int { return markdown.BodyWidth(m.textW()) }
 
-// textTop is the number of pane lines above the text: the lines of the find box.
-func (m *Model) textTop() int { return len(m.findLn) }
+// paneGap is the number of empty lines under the top border of a pane, before its
+// content. The notes screen has one, the file screen none.
+func (m *Model) paneGap() int {
+	if m.notesMode() {
+		return 1
+	}
+	return 0
+}
+
+// textTop is the number of pane lines above the text: the lines of the find box and the
+// gap.
+func (m *Model) textTop() int { return len(m.findLn) + m.paneGap() }
 
 // textH is the number of rows that show text.
 func (m *Model) textH() int { return max(1, m.docRect().h-2-m.textTop()) }

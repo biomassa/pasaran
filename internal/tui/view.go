@@ -74,7 +74,7 @@ func (m *Model) screen() string {
 			label = m.nt.Extra // the sync state matters more than the sort
 		}
 		title, foot := st.Render(sb.Title()), st.Render(ui.Trunc(label, room))
-		panes = append(panes, ui.PaneLinesFoot(title, foot, ui.PadLines(sb.View(tr.w-2, tr.h-2, m.focus == focusTree), tr.w-2, tr.h-2), tr.w, border, theme.Border, true))
+		panes = append(panes, ui.PaneLinesFoot(title, foot, ui.PadLines(append(make([]string, m.paneGap()), sb.View(tr.w-2, max(1, tr.h-2-m.paneGap()), m.focus == focusTree)...), tr.w-2, tr.h-2), tr.w, border, theme.Border, true))
 	}
 	border := theme.Border
 	docTitle := m.doc.title()
@@ -114,6 +114,9 @@ func (m *Model) docLines(iw, ph int) []string {
 	var out []string
 	if m.findLn != nil {
 		out = append(out, m.findLn[:min(len(m.findLn), ph-1)]...)
+	}
+	for range min(m.paneGap(), ph-len(out)-1) {
+		out = append(out, "")
 	}
 	if d.path == "" && !d.isNote() && len(d.buf.Lines) == 1 && len(d.buf.Lines[0]) == 0 && m.mode == modeView {
 		hint := emptyHint

@@ -73,7 +73,7 @@ func (m *Model) mouseClick(ms tea.Mouse) {
 		}
 		m.focus = focusTree
 		tr := m.treeRect()
-		if r := y - tr.y - 1; r >= 0 && y < tr.y+tr.h-1 {
+		if r := y - tr.y - 1 - m.paneGap(); r >= 0 && y < tr.y+tr.h-1 {
 			if m.notesMode() {
 				m.noteAction(m.nt.Click(r, dbl))
 			} else {
