@@ -1,8 +1,10 @@
 package kitty
 
 import (
+	"bytes"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -152,5 +154,45 @@ func TestLoadPlaceDelete(t *testing.T) {
 	m.Forget(path)
 	if !strings.Contains(m.DeleteAll(), "a=d,d=I,i=1,q=2") {
 		t.Fatal("DeleteAll must list the id")
+	}
+}
+
+// scaledBox decodes the PNG of scalePNG and returns the size of its opaque part.
+func scaledBox(t *testing.T, src image.Image, w, h int) (bw, bh int) {
+	t.Helper()
+	data, err := scalePNG(src, w, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != w || b.Dy() != h {
+		t.Fatalf("canvas %v, want %dx%d", b, w, h)
+	}
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			if _, _, _, a := img.At(x, y).RGBA(); a != 0 {
+				bw, bh = max(bw, x+1), max(bh, y+1)
+			}
+		}
+	}
+	return bw, bh
+}
+
+func TestScalePNGNeverEnlarges(t *testing.T) {
+	opaque := func(w, h int) image.Image {
+		img := image.NewNRGBA(image.Rect(0, 0, w, h))
+		draw.Draw(img, img.Bounds(), image.NewUniform(color.NRGBA{255, 0, 0, 255}), image.Point{}, draw.Src)
+		return img
+	}
+	// 40x20 in 8x16 cells needs 5x2 cells: the box is 40x32, the image stays 40x20.
+	if w, h := scaledBox(t, opaque(40, 20), 40, 32); w != 40 || h != 20 {
+		t.Fatalf("small image: %dx%d, want 40x20", w, h)
+	}
+	// Too wide for the box: it shrinks with its aspect ratio, 200x100 into 80x80 is 80x40.
+	if w, h := scaledBox(t, opaque(200, 100), 80, 80); w != 80 || h != 40 {
+		t.Fatalf("large image: %dx%d, want 80x40", w, h)
 	}
 }

@@ -303,13 +303,19 @@ func (m *Manager) Place(path string, cols, rows int) (id uint32, cmd tea.Cmd) {
 	}
 }
 
-// scalePNG scales an image to w x h pixels and encodes it as PNG.
+// scalePNG encodes an image as a PNG of w x h pixels: the box of its cells. The image
+// keeps its aspect ratio and shrinks only if it does not fit the box; it never grows. It
+// sits at the top left, and the rest of the box is transparent.
 func scalePNG(src image.Image, w, h int) ([]byte, error) {
 	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
-	if b := src.Bounds(); b.Dx() == w && b.Dy() == h {
-		draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)
+	b := src.Bounds()
+	f := min(1, float64(w)/float64(b.Dx()), float64(h)/float64(b.Dy()))
+	if f >= 1 {
+		draw.Draw(dst, b.Sub(b.Min), src, b.Min, draw.Src)
 	} else {
-		xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, b, xdraw.Src, nil)
+		dw := max(1, min(w, int(float64(b.Dx())*f+0.5)))
+		dh := max(1, min(h, int(float64(b.Dy())*f+0.5)))
+		xdraw.CatmullRom.Scale(dst, image.Rect(0, 0, dw, dh), src, b, xdraw.Src, nil)
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, dst); err != nil {
