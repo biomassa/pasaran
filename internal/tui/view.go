@@ -69,7 +69,11 @@ func (m *Model) screen() string {
 			st = theme.St(theme.Fg(theme.Accent)).Bold(true)
 		}
 		sb := m.side()
-		title, foot := st.Render(sb.Title()), st.Render(ui.Trunc(sb.SortLabel(), max(0, tr.w-7)))
+		label, room := sb.SortLabel(), max(0, tr.w-7)
+		if m.notesMode() && lipgloss.Width(label) > room && m.nt.Extra != "" {
+			label = m.nt.Extra // the sync state matters more than the sort
+		}
+		title, foot := st.Render(sb.Title()), st.Render(ui.Trunc(label, room))
 		panes = append(panes, ui.PaneLinesFoot(title, foot, ui.PadLines(sb.View(tr.w-2, tr.h-2, m.focus == focusTree), tr.w-2, tr.h-2), tr.w, border, theme.Border, true))
 	}
 	border := theme.Border

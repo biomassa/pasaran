@@ -220,6 +220,8 @@ func (a *App) content() (title string, lines []string, hint string) {
 		title = "choose the Joplin sync folder"
 		if a.dropbox != "" {
 			lines = append(lines, theme.St(theme.Muted).Render("Dropbox: "+tildePath(a.dropbox, a.o.Home)), "")
+		} else {
+			lines = append(lines, theme.St(theme.Muted).Render("no Dropbox folder found"), "")
 		}
 		for i, r := range a.pickerRows() {
 			if i == a.cur {

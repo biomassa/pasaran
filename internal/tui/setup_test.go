@@ -254,3 +254,25 @@ func TestMissingFolderFromConfig(t *testing.T) {
 		t.Fatalf("err %q", a.err)
 	}
 }
+
+func TestNoDropboxHeader(t *testing.T) {
+	a := NewApp(AppOptions{Options: Options{Config: config.Defaults()}, DataDir: t.TempDir(), Home: t.TempDir()})
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if !strings.Contains(a.View().Content, "no Dropbox folder found") {
+		t.Fatal("no header")
+	}
+}
+
+func TestNarrowTreeKeepsSyncState(t *testing.T) {
+	home, _ := fixtureHome(t)
+	a := NewApp(AppOptions{Options: Options{Config: config.Defaults()}, DataDir: t.TempDir(), Home: home, SaveSyncDir: func(string) error { return nil }})
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	drive(t, a, "enter", "test123", "enter")
+	defer a.main.nb.Repo.Store().Close()
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	a.main.nt.SetSort("updated", true)
+	a.main.nt.Extra = "synced 12:52"
+	if v := a.View().Content; !strings.Contains(v, "synced 12:52") || strings.Contains(v, "updated ↓") {
+		t.Fatal("the narrow label must keep the sync state")
+	}
+}
