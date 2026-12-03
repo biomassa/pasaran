@@ -48,17 +48,16 @@ var (
 		{"g / home, G / end", "top, bottom"},
 		{"/", "search"},
 		{"n, N", "next, previous match"},
-		{"], [", "select the next or the previous checkbox or link"},
-		{"tab, shift+tab", "focus the sidebar"},
+		{"], [", "select the next or the previous checkbox, link or image"},
 		{"space", "toggle the selected checkbox"},
-		{"enter", "follow the selected link"},
+		{"enter", "open the selected link, note, image or attachment"},
 		{"enter", "edit at the current match (search highlights on)"},
-		{"backspace, ctrl+o", "back to the previous document"},
+		{"backspace, ctrl+o", "back to the previous note"},
 		{"esc", "clear the search highlight"},
 		{"e, i", "edit"},
+		{"tab, shift+tab", "focus the notebook tree"},
 		{"T", "theme picker"},
 		{"?, F1", "this help"},
-		{"ctrl+s", "save"},
 		{"q, ctrl+q", "quit"},
 	}
 	convHelp = []helpKey{
@@ -72,14 +71,14 @@ var (
 		{"ctrl+b, ctrl+i", "bold, italic"},
 		{"ctrl+l, ctrl+t", "link, checkbox"},
 		{"ctrl+k", "delete the line (or the selected lines)"},
-		{"ctrl+p", "insert image"},
+		{"ctrl+p", "insert an image or a PDF"},
 		{"ctrl+z, ctrl+y", "undo, redo"},
 		{"shift+moves, ctrl+a", "select"},
-		{"ctrl+c, ctrl+x, ctrl+v", "copy, cut, paste"},
+		{"ctrl+c, ctrl+x", "copy, cut"},
+		{"ctrl+v", "paste; an image in the clipboard becomes an attachment"},
 		{"ctrl+f", "find and replace"},
-		{"ctrl+s", "save"},
 		{"ctrl+g", "switch to vim"},
-		{"esc", "view mode"},
+		{"esc, ctrl+s", "save, view mode"},
 	}
 	vimHelp = []helpKey{
 		{"", "Vim edit mode"},
@@ -94,52 +93,63 @@ var (
 		{"qa  @a  @@", "macros"},
 		{"/  n  N  *  #", "search"},
 		{":w  :wq  :x  :q  :q!", "save and quit"},
-		{":e FILE  :noh  :N  :s", "open, no highlight, go to line, substitute"},
-		{"ctrl+p", "insert image"},
-		{":img", "insert image"},
-		{"ctrl+s", "save"},
+		{":noh  :N  :s", "no highlight, go to line, substitute"},
+		{"ctrl+p, :img", "insert an image or a PDF"},
+		{"ctrl+s", "save, view mode"},
 		{"ctrl+g", "switch to conventional"},
 		{"esc", "normal mode, then view mode"},
 	}
 	treeHelp = []helpKey{
-		{"", "Sidebar"},
+		{"", "Notebooks"},
 		{"↑, ↓", "move"},
 		{"pgup, pgdown", "one screen up, down"},
 		{"home, end", "first, last entry"},
-		{"enter, space, double-click", "open or close a directory, open a file"},
-		{"→", "open a directory, then go to its first entry"},
-		{"←", "close a directory, or go to the parent"},
-		{"/", "filter by name"},
-		{"ctrl+n", "new file"},
-		{"ctrl+shift+n", "new directory"},
-		{"F2", "rename"},
-		{"delete", "delete"},
-		{"ctrl+h", "show or hide hidden files"},
-		{"s", "sort by name, time, size, type"},
+		{"enter, space, double-click", "open a note, open or close a notebook"},
+		{"→", "open a note or a notebook, then go to its first entry"},
+		{"←", "close a notebook, or go to the parent"},
+		{"a", "new note"},
+		{"A", "new notebook"},
+		{"e", "rename"},
+		{"m", "move to another notebook"},
+		{"delete, backspace", "move to Trash (in Trash: delete forever)"},
+		{"u", "undo the move to Trash"},
+		{"r", "restore (in Trash)"},
+		{"/", "filter by title"},
+		{"esc", "clear the filter"},
+		{"s", "sort by title, updated, created"},
 		{"S", "reverse the sort direction"},
-		{"tab, shift+tab", "focus the document"},
+		{"tab, shift+tab", "focus the note"},
 		{"q", "quit"},
 		{"?", "this help"},
 	}
+	mouseHelp = []helpKey{
+		{"", "Mouse"},
+		{"click", "select; in a note, open a link or toggle a checkbox"},
+		{"double-click", "open a note, open or close a notebook"},
+		{"right-click", "menu of the note, notebook, Trash, or open note"},
+		{"drag in the tree", "move a note or notebook to a notebook or to Trash"},
+		{"drag the border", "resize the tree"},
+		{"wheel", "scroll"},
+	}
 	globalHelp = []helpKey{
 		{"", "Everywhere"},
-		{"ctrl+`", "show or hide the sidebar"},
-		{"ctrl+e", "switch the focus between the sidebar and the document"},
-		{"alt+h, alt+l", "focus the sidebar, the document"},
+		{"ctrl+e", "switch the focus between the tree and the note"},
+		{"alt+h, alt+l", "focus the tree, the note"},
 		{"ctrl+g", "switch the edit flavor"},
+		{"F5", "sync now"},
 		{"F1", "this help"},
 		{"ctrl+q", "quit"},
 	}
 )
 
-// pickerHelp lists the keys of the image picker.
+// pickerHelp lists the keys of the ctrl+p popup.
 var pickerHelp = []helpKey{
-	{"", "Image picker"},
+	{"", "Insert file"},
 	{"↑, ↓", "move"},
-	{"→, enter", "open a directory"},
-	{"←", "go to the parent directory"},
+	{"→, enter", "open a folder"},
+	{"←", "go to the parent folder"},
 	{"text, backspace", "filter the names"},
-	{"enter", "pick the image, then type the alt text"},
+	{"enter", "insert the file"},
 	{"esc", "close"},
 }
 
@@ -158,7 +168,7 @@ func (m *Model) helpSections() [][]helpKey {
 		first = convHelp
 	}
 	out := [][]helpKey{first}
-	for _, sec := range [][]helpKey{viewHelp, convHelp, vimHelp, treeHelp, pickerHelp} {
+	for _, sec := range [][]helpKey{viewHelp, convHelp, vimHelp, treeHelp, pickerHelp, mouseHelp} {
 		if &sec[0] != &first[0] {
 			out = append(out, sec)
 		}
