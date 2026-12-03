@@ -119,6 +119,10 @@ type Model struct {
 	focus    focusPane
 	termDark bool
 	themeGen int // counts theme changes, for the layout key
+	// wantTheme is the theme to start with or the last kept one; a reload brings it back
+	// if its file was missing. themeErr is the theme file error that the status shows,
+	// which a good reload clears.
+	wantTheme, themeErr string
 
 	doc  *doc
 	hist []*doc // link history: the documents that a back key returns to
@@ -191,6 +195,7 @@ type revealReq struct {
 func New(o Options) (*Model, error) {
 	cfg := o.Config
 	m := &Model{
+		wantTheme: cfg.Theme,
 		opts:      o,
 		cfg:       cfg,
 		cache:     markdown.NewCache(),
@@ -254,6 +259,9 @@ func (m *Model) Cleanup() string {
 
 // Init asks the terminal for its background color.
 func (m *Model) Init() tea.Cmd {
+	if err := theme.LoadErr(); err != nil {
+		m.setThemeErr(err)
+	}
 	cmds := append(m.cmds, tea.RequestBackgroundColor) // the load of the start file
 	cmds = append(cmds, m.notesInit()...)
 	m.cmds = nil
@@ -304,6 +312,8 @@ func (m *Model) update(msg tea.Msg) {
 		if msg.seq == m.msgSeq {
 			m.msg = ""
 		}
+	case ThemeReloadMsg:
+		m.reloadTheme()
 	case themeSavedMsg:
 		if msg.err != nil {
 			m.status("theme "+msg.name+" is in use, but it was not saved: "+msg.err.Error(), true)

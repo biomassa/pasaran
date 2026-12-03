@@ -141,10 +141,10 @@ var palettes = []palette{
 	{"vt52", "#000000", "#ffcc66", "#6b4e14", "#ffb020", "#ffb020", "#ffe6a8", "#a67c2e", "#ff6666"},
 }
 
-// Names returns all theme names, "default" first.
+// Names returns all theme names, "default" first and the file themes last.
 func Names() []string {
 	names := []string{defaultTheme}
-	for _, p := range palettes {
+	for _, p := range allPalettes() {
 		names = append(names, p.name)
 	}
 	return names
@@ -169,7 +169,7 @@ func Dark() bool { return darkTheme }
 // Apply sets the colors of theme name. termDark is the terminal background of the last
 // report, for the "default" theme. An unknown name gives the "default" theme.
 func Apply(name string, termDark bool) {
-	for _, p := range palettes {
+	for _, p := range allPalettes() {
 		if p.name == name {
 			applyPalette(p)
 			return
@@ -285,6 +285,9 @@ func Readable(h, bg string, min float64) string {
 func Label(name string) string {
 	if name == defaultTheme {
 		return fmt.Sprintf("%s (terminal colors)", name)
+	}
+	if findFileTheme(name) != nil {
+		return fmt.Sprintf("%s (file)", name)
 	}
 	return name
 }

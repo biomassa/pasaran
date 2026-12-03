@@ -302,7 +302,39 @@ mded reads a file in the background. While it reads, the status line shows `load
 
 `T` in view mode opens the theme picker. A move shows the theme. `enter` keeps it and saves it in the config file. `esc` goes back to the theme in use.
 
-The themes are: default, catppuccin-mocha, catppuccin-latte, catppuccin-frappe, catppuccin-macchiato, nord, dracula, gruvbox-dark, gruvbox-light, tokyo-night, tokyo-night-day, rose-pine, rose-pine-moon, rose-pine-dawn, one-dark, magenta-geode, coral-sunset, lavender-fields-forever, vt100, and vt52. The `default` theme uses the colors of your terminal. Headings use the accent of the theme. Levels 1 and 2 have a bar to the full width, and levels 3 and 4 a short bar. The text of level 1 is in the middle of its bar. Levels 1 to 3 have bright bold text, and level 4 bold text in the text color. Each lower level has a fainter bar, in steps that are easy to see in all themes. Levels 5 and 6 have no bar: level 5 has bold accent text, and level 6 plain accent text.
+The themes are: default, catppuccin-mocha, catppuccin-latte, catppuccin-frappe, catppuccin-macchiato, nord, dracula, gruvbox-dark, gruvbox-light, tokyo-night, tokyo-night-day, rose-pine, rose-pine-moon, rose-pine-dawn, one-dark, magenta-geode, coral-sunset, lavender-fields-forever, vt100, and vt52. The `default` theme uses the colors of your terminal. Your own themes show at the end of the list (see [Theme files](#theme-files)). Headings use the accent of the theme. Levels 1 and 2 have a bar to the full width, and levels 3 and 4 a short bar. The text of level 1 is in the middle of its bar. Levels 1 to 3 have bright bold text, and level 4 bold text in the text color. Each lower level has a fainter bar, in steps that are easy to see in all themes. Levels 5 and 6 have no bar: level 5 has bold accent text, and level 6 plain accent text.
+
+### Theme files
+
+You can add your own themes. Each file `~/.config/pasaran/themes/NAME.toml` is the theme `NAME`. It shows at the end of the theme picker, and `--theme NAME` works too. A theme file has these colors, as `#RRGGBB`:
+
+```toml
+background = "#1e1e2e" # required
+foreground = "#cdd6f4" # required: text
+accent     = "#89b4fa" # required: focused borders, headings, the cursor in the theme picker
+border     = "#6c7086" # unfocused borders
+selection  = "#89b4fa" # the selected row, mixed with the background
+success    = "#a6e3a1" # strings in code blocks
+dimmed     = "#585b70" # secondary text
+error      = "#f38ba8" # errors
+```
+
+For an example, copy [docs/themes/everforest-dark.toml](docs/themes/everforest-dark.toml) to `~/.config/pasaran/themes/`.
+
+pasaran makes the colors that you leave out from the other colors. Like the built-in themes, it moves colors that are too dark or too light so that you can read them. The name of a theme file can't be the name of a built-in theme. pasaran reads the theme files when it starts. If a file has an error, the status line shows it.
+
+To read the theme files again while pasaran runs, send it `SIGUSR2`, for example with `pkill -USR2 -x pasaran`. pasaran then shows the new colors of the theme in use, finds the files that you added, and goes back to your theme if its file was missing or broken at the start. A file with an error keeps the colors it had. So a program that makes color schemes from your wallpaper or your desktop can write the file from a template, send the signal after it, and pasaran follows it.
+
+For example, for [Noctalia](https://noctalia.dev), copy [docs/themes/noctalia.toml](docs/themes/noctalia.toml) to `~/.config/noctalia/templates/pasaran.toml` and add a user template to the Noctalia config:
+
+```toml
+[theme.templates.user.pasaran]
+input_path  = "templates/pasaran.toml"
+output_path = "~/.config/pasaran/themes/noctalia.toml"
+post_hook   = "pkill -USR2 -x pasaran || true"
+```
+
+Then run `noctalia msg templates-apply` once, and select `noctalia` with `T`.
 
 ## Config
 

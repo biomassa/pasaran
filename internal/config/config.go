@@ -78,6 +78,15 @@ func Path() (string, error) {
 	return filepath.Join(dir, "pasaran", "config.toml"), nil
 }
 
+// ThemeDir returns the directory of the theme files.
+func ThemeDir() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "pasaran", "themes"), nil
+}
+
 // Load reads the config file. A missing file gives the defaults. A missing or bad key
 // gives its default.
 func Load() (Config, error) {

@@ -73,9 +73,19 @@ func run(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "pasaran: warning:", err)
 	}
+	// The theme files add themes to the built-in ones. A broken file doesn't stop the
+	// start: the notes screen shows the error.
+	var themeErr error
+	if dir, err := config.ThemeDir(); err == nil {
+		themeErr = theme.LoadFiles(dir)
+	}
 	if *themeName != "" {
 		if !validTheme(*themeName) {
 			fmt.Fprintf(os.Stderr, "pasaran: unknown theme %q\nthemes:\n  %s\n", *themeName, strings.Join(theme.Names(), "\n  "))
+			if themeErr != nil {
+				// The file of the theme can be there but broken, so say why it didn't load.
+				fmt.Fprintln(os.Stderr, "pasaran:", themeErr)
+			}
 			return 2
 		}
 		cfg.Theme = *themeName
@@ -105,7 +115,9 @@ func run(args []string) int {
 		DataDir:    dataDir(home),
 		Home:       home,
 	})
-	_, err = tea.NewProgram(m, progOpts...).Run()
+	p := tea.NewProgram(m, progOpts...)
+	reloadThemeOnSignal(p)
+	_, err = p.Run()
 	if s := m.Cleanup(); s != "" {
 		os.Stdout.WriteString(s)
 	}

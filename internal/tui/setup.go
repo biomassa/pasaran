@@ -144,6 +144,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			r, g, b, _ := msg.RGBA()
 			theme.BaseBg = fmt.Sprintf("#%02X%02X%02X", r>>8, g>>8, b>>8)
 		}
+	case ThemeReloadMsg:
+		// The start screens have no status line: the notes screen shows the errors.
+		want := a.o.Config.Theme
+		theme.Rescan()
+		theme.Apply(want, theme.Dark())
 	case unlockedMsg:
 		a.busy = false
 		if msg.err != nil {
@@ -711,3 +716,4 @@ func watch(dir string) <-chan struct{} {
 	}()
 	return ch
 }
+

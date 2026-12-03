@@ -73,6 +73,7 @@ func (m *Model) themeKey(k string) {
 func (m *Model) keepTheme() {
 	name := m.themes.names[m.themes.cur]
 	m.themes = nil
+	m.wantTheme = name
 	m.previewTheme(name)
 	save := m.opts.SaveTheme
 	if save == nil {
