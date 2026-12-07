@@ -17,6 +17,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 ### Changed
 
 - The sync warnings about a bad conflict file start with `conflicted copy`, not `Dropbox conflicted copy`.
+- The focused pane shows its title as a chip in the accent color. The borders stay gray.
+- Edit mode hides a first line that repeats the note title, as view mode does.
 
 ## [0.1.0] - 2026-12-03
 

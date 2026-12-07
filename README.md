@@ -370,8 +370,8 @@ You can add your own themes. Each file `~/.config/pasaran/themes/NAME.toml` is t
 ```toml
 background = "#1e1e2e" # required
 foreground = "#cdd6f4" # required: text
-accent     = "#89b4fa" # required: focused borders, headings, the cursor in the theme picker
-border     = "#6c7086" # unfocused borders
+accent     = "#89b4fa" # required: the title of the focused pane, headings, the cursor in the theme picker
+border     = "#6c7086" # pane borders
 selection  = "#89b4fa" # the selected row, mixed with the background
 success    = "#a6e3a1" # strings in code blocks
 dimmed     = "#585b70" # secondary text

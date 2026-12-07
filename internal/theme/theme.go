@@ -108,7 +108,7 @@ func Fg(h string) string {
 type palette struct {
 	name          string
 	bg, fg        string // background and text
-	border, focus string // unfocused and focused borders. focus is also the accent
+	border, focus string // the pane borders and the accent
 	selected      string // selected row
 	good          string // "done" green: saved, completed
 	dimmed        string // secondary text

@@ -22,8 +22,8 @@ import (
 type themeFile struct {
 	Background string `toml:"background"`
 	Foreground string `toml:"foreground"`
-	Accent     string `toml:"accent"`    // focused borders, headings, the cursor in the theme picker
-	Border     string `toml:"border"`    // unfocused borders
+	Accent     string `toml:"accent"`    // the title of the focused pane, headings, the cursor in the theme picker
+	Border     string `toml:"border"`    // pane borders
 	Selection  string `toml:"selection"` // the selected row, mixed with the background
 	Success    string `toml:"success"`   // strings in code blocks
 	Dimmed     string `toml:"dimmed"`    // secondary text
