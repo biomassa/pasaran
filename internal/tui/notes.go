@@ -739,7 +739,7 @@ func (m *Model) cleanAttachments(show bool) {
 	unlock()
 	switch {
 	case err != nil:
-		m.status("attachment cleanup: "+err.Error(), true)
+		m.status("the unused attachments were not deleted: "+err.Error(), true)
 	case n > 0:
 		if show {
 			s := "s"

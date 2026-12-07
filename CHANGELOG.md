@@ -13,6 +13,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - `new sync folder…` can make the folder in each cloud that pasaran found.
 - pasaran imports the conflict files of OneDrive and Nextcloud, as for Dropbox.
 - The README tells how to use OneDrive and Nextcloud with the Joplin phone apps.
+- pasaran deletes the attachments that no note linked for 10 days. It does this at start, after the first sync. `attachment_cleanup_days` sets the number of days.
 
 ### Changed
 

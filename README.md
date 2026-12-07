@@ -347,6 +347,10 @@ pasaran decrypts images in memory only.
 
 `ctrl+v` in edit mode attaches the image in the system clipboard. Its name is `pasted-YYYY-MM-DD-HHMMSS.png`, or `.jpg`, `.gif`, or `.webp` for the other image types. pasaran reads the clipboard with `wl-paste` on Wayland, `xclip` on X11, and `osascript` on macOS. If the clipboard has no image, `ctrl+v` pastes text.
 
+### Unused attachments
+
+When no note links an attachment for 10 days, pasaran deletes it. A note in the Trash and a conflict note also link their attachments. pasaran does this at start, after the first sync, and the sync deletes the attachments in the sync folder too. The status line shows the number of deleted attachments. Set the number of days with `attachment_cleanup_days`. `0` stops the deletes. While pasaran cannot decrypt a note, it deletes no attachments.
+
 ## Mouse
 
 - The wheel scrolls the pane under the mouse.
@@ -410,6 +414,7 @@ The config file is `~/.config/pasaran/config.toml`. All keys are optional.
 | `sidebar_width` | `30` | The width of the tree, in columns. |
 | `sidebar_sort` | `"title"` | `"title"`, `"updated"`, or `"created"`. |
 | `sidebar_sort_desc` | `false` | Sort down. |
+| `attachment_cleanup_days` | `10` | The number of days before pasaran deletes an attachment that no note links. `0` stops the deletes. |
 
 The encrypted local copy is in `~/.local/share/pasaran` (`$XDG_DATA_HOME/pasaran`).
 
