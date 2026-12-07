@@ -175,12 +175,12 @@ func (m *Model) newNote(parentID string) {
 }
 
 // noteSaved is the state of the autosave for the pane title.
-// repeatedTitle returns the lines that view mode hides in a note: a first line of
+// repeatedTitle returns the lines that the pane hides in a note: a first line of
 // the text that only repeats the title (plain or as a heading), and the empty line
-// after it. The lines stay in the note and show in edit mode.
+// after it. The lines stay in the note. In edit mode the cursor skips them.
 func (m *Model) repeatedTitle() (from, to int, ok bool) {
 	d := m.doc
-	if m.mode != modeView || !d.isNote() || len(d.buf.Lines) < 3 || len(d.buf.Lines[1]) != 0 {
+	if !d.isNote() || len(d.buf.Lines) < 3 || len(d.buf.Lines[1]) != 0 {
 		return 0, 0, false
 	}
 	title, _ := splitNote(string(d.buf.Lines[0]) + "\n")
@@ -255,6 +255,26 @@ func (m *Model) saveNote() bool {
 
 // afterUpdate runs at the end of each Update: it starts the autosave timer
 // when the text of a note changed.
+// skipRepeatedTitle moves the cursor off the hidden lines of repeatedTitle: down past
+// them when it came from above, else up to the line before them.
+func (m *Model) skipRepeatedTitle(d *doc, prevRow int) {
+	if m.doc != d || d == nil || d.image || m.mode != modeEdit {
+		return
+	}
+	m.blocksOf()
+	from, to, ok := m.repeatedTitle()
+	b := d.buf
+	if !ok || b.Row < from || b.Row > to {
+		return
+	}
+	if prevRow < from && to+1 < len(b.Lines) {
+		b.Row = to + 1
+	} else {
+		b.Row = from - 1
+	}
+	b.Col = min(b.Col, max(0, len(b.Lines[b.Row])-1))
+}
+
 func (m *Model) afterUpdate() {
 	if m.doc == nil {
 		return

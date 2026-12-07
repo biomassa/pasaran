@@ -390,7 +390,7 @@ func TestNotesPaneGap(t *testing.T) {
 	}
 }
 
-func TestRepeatedTitleHiddenInViewMode(t *testing.T) {
+func TestRepeatedTitleHidden(t *testing.T) {
 	home, _ := fixtureHome(t)
 	a := NewApp(AppOptions{Options: Options{Config: config.Defaults()}, DataDir: t.TempDir(), Home: home, SaveSyncDir: func(string) error { return nil }})
 	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
@@ -431,8 +431,20 @@ func TestRepeatedTitleHiddenInViewMode(t *testing.T) {
 	for _, l := range lines[:len(lines)-1] { // the status line names the note
 		count += strings.Count(l, "linker")
 	}
-	if count != 2 || !strings.Contains(lines[0], "saved") {
+	if count != 1 || !strings.Contains(lines[0], "saved") {
 		t.Fatalf("edit mode:\n%s", strings.Join(lines[:8], "\n"))
+	}
+	// The cursor skips the hidden lines 2 and 3, down and up.
+	b := m.doc.buf
+	for _, want := range []int{1, 4} {
+		drive(t, a, "down")
+		if b.Row != want {
+			t.Fatalf("down: row %d, want %d", b.Row, want)
+		}
+	}
+	drive(t, a, "up")
+	if b.Row != 1 {
+		t.Fatalf("up: row %d, want 1", b.Row)
 	}
 }
 

@@ -247,9 +247,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.frameDue = false
 	}
 	m.held = false
+	d0, row0 := m.doc, 0
+	if d0 != nil {
+		row0 = d0.buf.Row
+	}
 	if !m.notesUpdate(msg) {
 		m.update(msg)
 	}
+	m.skipRepeatedTitle(d0, row0)
 	m.afterUpdate()
 	m.relayout()
 	cmds := m.cmds
