@@ -30,7 +30,7 @@ func screenLines(m *Model) []string { return strings.Split(ansi.Strip(m.View().C
 func rowOf(t *testing.T, m *Model, s string) int {
 	t.Helper()
 	for y, l := range screenLines(m) {
-		if strings.Contains(l, s) {
+		if y > 0 && strings.Contains(l, s) { // row 0 is the border with the note title
 			return y
 		}
 	}

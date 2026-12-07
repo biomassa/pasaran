@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"charm.land/lipgloss/v2"
 	"io"
 	"os"
 	"path/filepath"
@@ -414,11 +415,11 @@ func TestRepeatedTitleHidden(t *testing.T) {
 	m.openNote(n.ID())
 	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
 	lines := screenLines(m)
-	if strings.Contains(lines[0], "linker") {
-		t.Fatalf("the border must not show the title: %q", lines[0])
+	if !strings.Contains(lines[0], " linker ") {
+		t.Fatalf("the border must show the title: %q", lines[0])
 	}
 	count := 0
-	for _, l := range lines[:len(lines)-1] { // the status line names the note
+	for _, l := range lines[1 : len(lines)-1] { // the border and the status line name the note
 		count += strings.Count(l, "linker")
 	}
 	if count != 1 {
@@ -428,10 +429,10 @@ func TestRepeatedTitleHidden(t *testing.T) {
 	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
 	lines = screenLines(m)
 	count = 0
-	for _, l := range lines[:len(lines)-1] { // the status line names the note
+	for _, l := range lines[1 : len(lines)-1] {
 		count += strings.Count(l, "linker")
 	}
-	if count != 1 || !strings.Contains(lines[0], "saved") {
+	if count != 1 || !strings.Contains(lines[0], " linker · saved ") {
 		t.Fatalf("edit mode:\n%s", strings.Join(lines[:8], "\n"))
 	}
 	// The cursor skips the hidden lines 2 and 3, down and up.
@@ -445,6 +446,41 @@ func TestRepeatedTitleHidden(t *testing.T) {
 	drive(t, a, "up")
 	if b.Row != 1 {
 		t.Fatalf("up: row %d, want 1", b.Row)
+	}
+}
+
+func TestNoteChipTitle(t *testing.T) {
+	home, _ := fixtureHome(t)
+	a := NewApp(AppOptions{Options: Options{Config: config.Defaults()}, DataDir: t.TempDir(), Home: home, SaveSyncDir: func(string) error { return nil }})
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	drive(t, a, "enter", "test123", "enter")
+	m := a.main
+	defer m.nb.Repo.Store().Close()
+	rep, err := m.nb.Engine.Sync(t.Context())
+	a.Update(syncDoneMsg{rep, err})
+	var nb string
+	for _, it := range m.nb.Repo.All() {
+		if it.Title == "Top" {
+			nb = it.ID()
+		}
+	}
+	m.nb.Repo.Mu.Lock()
+	n, err := m.nb.Repo.CreateNote(nb, strings.Repeat("long title ", 10), "body")
+	m.nb.Repo.Mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.openNote(n.ID())
+	m.enterEdit(nil)
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	top := screenLines(m)[0]
+	if !strings.Contains(top, "… · saved ") || lipgloss.Width(top) != 80 {
+		t.Fatalf("long title: %q", top)
+	}
+	m.doc.buf.SetLine(0, []rune("# "))
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	if top := screenLines(m)[0]; !strings.Contains(top, " untitled · unsaved ") {
+		t.Fatalf("empty title: %q", top)
 	}
 }
 

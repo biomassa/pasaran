@@ -74,9 +74,17 @@ func (m *Model) screen() string {
 	case m.doc.image:
 		name = "Image"
 	case m.doc.isNote():
-		if s := m.noteState(); s != "" {
-			name += " · " + s
+		name, _ = splitNote(string(m.doc.buf.Lines[0]) + "\n")
+		if name == "" {
+			name = "untitled"
 		}
+		state := ""
+		if s := m.noteState(); s != "" {
+			state = " · " + s
+		}
+		// The border takes 2 cells, the line before the chip 2, the padding 2, and one
+		// cell of line stays after it. The state stays whole; the title gets cut.
+		name = ui.Trunc(name, max(1, dr.w-7-lipgloss.Width(state))) + state
 	}
 	title := paneChip(name, m.focus == focusDoc)
 	panes = append(panes, ui.PaneLines(title, m.docLines(dr.w-2, dr.h-2), dr.w, theme.Border, theme.Border, false))
