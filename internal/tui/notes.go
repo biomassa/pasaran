@@ -292,9 +292,26 @@ func (m *Model) afterUpdate() {
 // ---- tree actions ----
 
 func (m *Model) noteTreeKey(msg tea.KeyPressMsg) {
+	before := m.nt.Current()
 	act, cmd := m.nt.HandleKey(msg)
 	m.cmd(cmd)
 	m.noteAction(act)
+	if m.nt.Current() != before {
+		m.previewTreeNote()
+	}
+}
+
+// previewTreeNote opens the note under the tree cursor for viewing after a move of the
+// cursor. The focus stays in the tree. Nothing opens while the open note is in edit
+// mode, and on a notebook the open note stays.
+func (m *Model) previewTreeNote() {
+	id := m.nt.CurrentNote()
+	if m.mode == modeEdit || id == "" || id == m.doc.noteID {
+		return
+	}
+	f := m.focus
+	m.openNote(id)
+	m.focus = f
 }
 
 func (m *Model) noteAction(a notetree.Action) {

@@ -529,6 +529,15 @@ func (t *Tree) Current() string {
 	return n.key
 }
 
+// CurrentNote returns the id of the note under the cursor, "" when the cursor is not
+// on a note.
+func (t *Tree) CurrentNote() string {
+	if n := t.current(); n != nil && n.kind == kindNote {
+		return n.key
+	}
+	return ""
+}
+
 // notebookAt returns the notebook for new items at a node: the node itself
 // if it is a notebook, the notebook of a note, or "" elsewhere.
 func notebookAt(n *node) string {

@@ -90,7 +90,11 @@ func (m *Model) mouseClick(ms tea.Mouse) {
 		m.focus = focusTree
 		tr := m.treeRect()
 		if r := y - tr.y - 1 - m.paneGap(); r >= 0 && y < tr.y+tr.h-1 {
+			before := m.nt.Current()
 			m.noteAction(m.nt.Click(r, dbl))
+			if !dbl && m.nbPick == nil && m.nt.Current() != before {
+				m.previewTreeNote()
+			}
 			if !dbl && m.nbPick == nil {
 				m.treePress(x, y, r)
 			}

@@ -258,3 +258,50 @@ func TestArrowsBetweenPanes(t *testing.T) {
 		t.Fatal("← in edit mode left the note")
 	}
 }
+
+func TestTreeMovePreviews(t *testing.T) {
+	a, m := notesApp(t, Options{})
+	top := itemByTitle(t, m, "Top")
+	m.nb.Repo.Mu.Lock()
+	n1, _ := m.nb.Repo.CreateNote(top.ID(), "aaa first", "one")
+	n2, _ := m.nb.Repo.CreateNote(top.ID(), "aab second", "two")
+	m.nb.Repo.Mu.Unlock()
+	m.refreshTree()
+	m.nt.Expand(top.ID())
+	m.nt.Select(n1.ID())
+	m.focus = focusTree
+	// ↓ onto a note opens it; the focus stays in the tree.
+	a.Update(keyOf("down"))
+	if m.doc.noteID != n2.ID() || m.focus != focusTree || m.mode != modeView {
+		t.Fatalf("down: open %q focus %v mode %v", m.doc.noteID, m.focus, m.mode)
+	}
+	a.Update(keyOf("up"))
+	if m.doc.noteID != n1.ID() {
+		t.Fatalf("up: open %q", m.doc.noteID)
+	}
+	// On a notebook, the note stays.
+	m.nt.Select(top.ID())
+	a.Update(keyOf("down"))
+	m.nt.Select(top.ID())
+	a.Update(keyOf("home"))
+	if m.doc.noteID == "" {
+		t.Fatal("a notebook closed the note")
+	}
+	// A click on a note opens it; the focus stays in the tree.
+	y := treeRowY(t, a, m, n2.ID()) // it selects the row
+	m.nt.Select(n1.ID())
+	mpress(a, 6, y, tea.MouseLeft)
+	a.Update(tea.MouseReleaseMsg{X: 6, Y: y, Button: tea.MouseLeft})
+	if m.doc.noteID != n2.ID() || m.focus != focusTree {
+		t.Fatalf("click: open %q want %q focus %v", m.doc.noteID, n2.ID(), m.focus)
+	}
+	// In edit mode, moves do not open notes.
+	m.openNote(n1.ID())
+	m.enterEdit(nil)
+	m.focus = focusTree
+	m.nt.Select(n1.ID())
+	a.Update(keyOf("down"))
+	if m.doc.noteID != n1.ID() || m.mode != modeEdit {
+		t.Fatalf("edit mode: open %q mode %v", m.doc.noteID, m.mode)
+	}
+}
