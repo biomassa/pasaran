@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"mime"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -73,6 +74,9 @@ type State struct {
 	// SyncInfo is the last info.json read from the target, verbatim.
 	SyncInfo string `json:"sync_info,omitempty"`
 	LastSync int64  `json:"last_sync,omitempty"`
+	// Unused holds the time (ms) when pasaran first saw that no note links a
+	// resource, by resource id. CleanAttachments deletes the resource after a wait.
+	Unused map[string]int64 `json:"unused,omitempty"`
 }
 
 // Repo is the local copy. Its methods do not lock: the UI and the sync
@@ -490,6 +494,66 @@ func (r *Repo) Attach(name string, data []byte) (*item.Item, error) {
 		return nil, err
 	}
 	return it, r.Put(it)
+}
+
+// anyID matches each text that looks like an item id.
+var anyID = regexp.MustCompile(`(?i)[0-9a-f]{32}`)
+
+// CleanAttachments deletes the resources that no note has linked for the wait, and
+// records the deletes for the sync. A note in the Trash or a conflict note still links
+// its resources. The clock of a resource starts when this function first sees it
+// unused. It does nothing while a note or a notebook cannot be decrypted, because
+// such a note can link any resource. It returns the number of deleted resources.
+func (r *Repo) CleanAttachments(wait time.Duration) (int, error) {
+	linked := map[string]bool{}
+	var res []string
+	for id, it := range r.items {
+		switch it.Type() {
+		case item.TypeNote, item.TypeFolder:
+			if it.Encrypted() {
+				return 0, nil
+			}
+			for _, m := range anyID.FindAllString(it.Title+"\n"+it.Body, -1) {
+				linked[strings.ToLower(m)] = true
+			}
+		case item.TypeResource:
+			res = append(res, id)
+		}
+	}
+	if r.State.Unused == nil {
+		r.State.Unused = map[string]int64{}
+	}
+	now, n := r.now(), 0
+	keep := map[string]bool{}
+	for _, id := range res {
+		if linked[id] {
+			continue
+		}
+		since, ok := r.State.Unused[id]
+		if !ok {
+			r.State.Unused[id] = now
+			keep[id] = true
+			continue
+		}
+		if now-since < wait.Milliseconds() {
+			keep[id] = true
+			continue
+		}
+		if e := r.State.Sync[id]; e != nil && e.SyncTime != 0 {
+			r.State.Deleted = append(r.State.Deleted, Deleted{ID: id, Type: item.TypeResource})
+		}
+		if err := r.Remove(id); err != nil {
+			r.SaveState()
+			return n, err
+		}
+		n++
+	}
+	for id := range r.State.Unused {
+		if !keep[id] {
+			delete(r.State.Unused, id) // linked again, or gone
+		}
+	}
+	return n, r.SaveState()
 }
 
 // ResourceLink returns the markdown that links a resource from a note.

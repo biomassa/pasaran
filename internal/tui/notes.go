@@ -716,9 +716,39 @@ func (m *Model) syncDone(msg syncDoneMsg) {
 	}
 	m.refreshResources(rep != nil && rep.Downloaded > 0)
 	m.reloadOpenNote()
+	if err == nil && !m.cleaned {
+		m.cleaned = true
+		m.cleanAttachments(rep == nil || len(rep.Warnings)+rep.Conflicts == 0)
+	}
 	if m.syncAgain {
 		m.syncAgain = false
 		m.startSync()
+	}
+}
+
+// cleanAttachments deletes the attachments that no note linked for the days of the
+// config, after the first sync of the start: then the notes of the other devices are
+// in. A message about it shows when show is true. The deletes go up with a sync.
+func (m *Model) cleanAttachments(show bool) {
+	days := m.cfg.AttachmentCleanupDays
+	if days <= 0 {
+		return
+	}
+	unlock := m.lockRepo()
+	n, err := m.nb.Repo.CleanAttachments(time.Duration(days) * 24 * time.Hour)
+	unlock()
+	switch {
+	case err != nil:
+		m.status("attachment cleanup: "+err.Error(), true)
+	case n > 0:
+		if show {
+			s := "s"
+			if n == 1 {
+				s = ""
+			}
+			m.status("removed "+strconv.Itoa(n)+" unused attachment"+s, false)
+		}
+		m.syncSoon(syncAfterSave)
 	}
 }
 

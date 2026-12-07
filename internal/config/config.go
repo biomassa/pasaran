@@ -23,6 +23,9 @@ type Config struct {
 	SidebarSort string `toml:"sidebar_sort"`
 	// SidebarSortDesc is the direction of the sort: true is descending.
 	SidebarSortDesc bool `toml:"sidebar_sort_desc"`
+	// AttachmentCleanupDays is how many days an attachment that no note links stays,
+	// before pasaran deletes it at start. 0 turns the cleanup off.
+	AttachmentCleanupDays int `toml:"attachment_cleanup_days"`
 	// SyncDir is the Joplin sync folder, "" before the first start.
 	SyncDir string `toml:"sync_dir"`
 }
@@ -37,6 +40,8 @@ func Defaults() Config {
 		TabWidth:     4,
 		SidebarWidth: 30,
 		SidebarSort:  "title",
+
+		AttachmentCleanupDays: 10,
 	}
 }
 
@@ -65,6 +70,9 @@ func (c *Config) validate() {
 	}
 	if c.SidebarWidth < 1 {
 		c.SidebarWidth = d.SidebarWidth
+	}
+	if c.AttachmentCleanupDays < 0 {
+		c.AttachmentCleanupDays = d.AttachmentCleanupDays
 	}
 }
 

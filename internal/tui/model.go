@@ -91,6 +91,7 @@ type Model struct {
 	undoID             string
 	undoSeq, syncSeq   int
 	syncing, syncAgain bool
+	cleaned            bool // the attachment cleanup of this start ran
 
 	width, height int
 	showTree      bool

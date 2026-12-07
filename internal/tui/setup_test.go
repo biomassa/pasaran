@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -481,6 +482,47 @@ func TestNoteChipTitle(t *testing.T) {
 	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
 	if top := screenLines(m)[0]; !strings.Contains(top, " untitled · unsaved ") {
 		t.Fatalf("empty title: %q", top)
+	}
+}
+
+func TestAttachmentCleanupAtStart(t *testing.T) {
+	home, _ := fixtureHome(t)
+	a := NewApp(AppOptions{Options: Options{Config: config.Defaults()}, DataDir: t.TempDir(), Home: home, SaveSyncDir: func(string) error { return nil }})
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	drive(t, a, "enter", "test123", "enter")
+	m := a.main
+	defer m.nb.Repo.Store().Close()
+	r := m.nb.Repo
+	r.Mu.Lock()
+	old, _ := r.Attach("old.png", []byte("o"))
+	fresh, _ := r.Attach("fresh.png", []byte("f"))
+	r.State.Unused = map[string]int64{old.ID(): r.Now() - (11 * 24 * time.Hour).Milliseconds()}
+	r.Mu.Unlock()
+	rep, err := m.nb.Engine.Sync(t.Context())
+	a.Update(syncDoneMsg{rep, err})
+	if r.Get(old.ID()) != nil || r.Get(fresh.ID()) == nil {
+		t.Fatal("wrong attachments deleted")
+	}
+	if m.msg != "removed 1 unused attachment" {
+		t.Fatalf("status %q", m.msg)
+	}
+	// The next sync deletes it on the target too.
+	if _, err := m.nb.Engine.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{old.ID() + ".md", ".resource/" + old.ID()} {
+		if m.nb.Engine.Remote.Exists(f) {
+			t.Fatalf("%s is still on the target", f)
+		}
+	}
+	if !m.nb.Engine.Remote.Exists(".resource/" + fresh.ID()) {
+		t.Fatal("the used attachment is not on the target")
+	}
+	// Only once per start.
+	r.State.Unused[fresh.ID()] = 1
+	a.Update(syncDoneMsg{rep, err})
+	if r.Get(fresh.ID()) == nil {
+		t.Fatal("the cleanup ran twice")
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/biomassa/pasaran/internal/joplin/item"
 	"github.com/biomassa/pasaran/internal/joplin/store"
@@ -158,5 +159,59 @@ func TestEditIsNewerThanSyncTime(t *testing.T) {
 	}
 	if !r.NeedsUpload(r.Get(n.ID())) {
 		t.Fatal("a local edit must always need upload")
+	}
+}
+
+func TestCleanAttachments(t *testing.T) {
+	r, _ := newRepo(t)
+	clock := int64(1_800_000_000_000)
+	r.Now = func() int64 { return clock }
+	day := 24 * time.Hour
+	f, _ := r.CreateFolder("", "A")
+	used, _ := r.Attach("used.png", []byte("u"))
+	trashed, _ := r.Attach("trashed.png", []byte("t"))
+	gone, _ := r.Attach("gone.png", []byte("g"))
+	again, _ := r.Attach("again.png", []byte("a"))
+	r.CreateNote(f.ID(), "n", ResourceLink(used))
+	tn, _ := r.CreateNote(f.ID(), "t", ResourceLink(trashed))
+	r.Trash(tn.ID())
+	r.Entry(gone.ID()).SyncTime = 5 // it is on the target: the delete must go up
+	// The first run starts the clock of the unused ones.
+	if n, err := r.CleanAttachments(10 * day); n != 0 || err != nil {
+		t.Fatalf("first run: %d %v", n, err)
+	}
+	if len(r.State.Unused) != 2 {
+		t.Fatalf("unused %v", r.State.Unused)
+	}
+	clock += (9 * day).Milliseconds()
+	r.CreateNote(f.ID(), "late", "<img src=\":/"+again.ID()+"\">") // linked again
+	if n, _ := r.CleanAttachments(10 * day); n != 0 {
+		t.Fatalf("too early: %d", n)
+	}
+	clock += (day + time.Minute).Milliseconds() // the repo clock ran a few ms ahead
+	if n, err := r.CleanAttachments(10 * day); n != 1 || err != nil {
+		t.Fatalf("after the wait: %d %v", n, err)
+	}
+	if r.Get(gone.ID()) != nil || r.HasBlob(gone.ID()) {
+		t.Fatal("the unused resource remains")
+	}
+	for _, it := range []*item.Item{used, trashed, again} {
+		if r.Get(it.ID()) == nil {
+			t.Fatalf("%s deleted", it.Title)
+		}
+	}
+	if len(r.State.Deleted) != 1 || r.State.Deleted[0].ID != gone.ID() || len(r.State.Unused) != 0 {
+		t.Fatalf("deleted %+v unused %v", r.State.Deleted, r.State.Unused)
+	}
+	// A note that cannot be decrypted can link anything: no cleanup.
+	lost, _ := r.Attach("lost.png", []byte("l"))
+	enc := tn.Clone()
+	enc.Set("encryption_applied", "1")
+	r.Put(enc)
+	clock += (100 * day).Milliseconds()
+	r.CleanAttachments(10 * day)
+	clock += (100 * day).Milliseconds()
+	if n, _ := r.CleanAttachments(10 * day); n != 0 || r.Get(lost.ID()) == nil {
+		t.Fatal("cleaned with an encrypted note")
 	}
 }
