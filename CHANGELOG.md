@@ -7,6 +7,17 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- The start screen also finds OneDrive and Nextcloud folders, and shows the cloud of each sync folder. `other cloud folder…` replaces `other Dropbox folder…`.
+- `new sync folder…` can make the folder in each cloud that pasaran found.
+- pasaran imports the conflict files of OneDrive and Nextcloud, as for Dropbox.
+- The README tells how to use OneDrive and Nextcloud with the Joplin phone apps.
+
+### Changed
+
+- The sync warnings about a bad conflict file start with `conflicted copy`, not `Dropbox conflicted copy`.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added

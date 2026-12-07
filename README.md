@@ -8,7 +8,7 @@ pasaran is a notes client for the terminal. It reads and writes the same sync fo
 
 ## Features
 
-- **Joplin sync.** pasaran syncs with a Joplin sync folder on your disk, usually `~/Dropbox/Apps/Joplin`. The Dropbox app moves the files. pasaran and the Joplin apps can use the same folder.
+- **Joplin sync.** pasaran syncs with a Joplin sync folder on your disk. A cloud app, such as Dropbox, OneDrive, or Nextcloud, moves the files. pasaran and the Joplin apps can use the same folder.
 - **End-to-end encryption (E2EE).** pasaran reads and writes encrypted notes, notebooks, and attachments. It can also make a new encrypted sync folder.
 - **Encrypted local copy.** pasaran keeps its copy of your notes encrypted on the disk. One password unlocks the copy and the E2EE keys.
 - **Notebook tree** with nested notebooks, a filter, a sort, Trash, and Conflicts.
@@ -134,9 +134,9 @@ go build -trimpath -ldflags="-s -w" -o pasaran ./cmd/pasaran
 
 Run `pasaran`. On the first start, choose the sync folder:
 
-- pasaran finds your Dropbox folder and shows the Joplin sync folders in it.
-- `other Dropbox folder…` and `enter a path…` take a different folder.
-- `new sync folder…` makes a new sync folder in `Apps/` of your Dropbox. pasaran asks if it must encrypt the folder. Then it asks for a new master password.
+- pasaran finds your Dropbox, OneDrive, and Nextcloud folders and shows the Joplin sync folders in them. The name of the cloud follows the name of each sync folder.
+- `other cloud folder…` looks for sync folders in a different folder. `enter a path…` takes a sync folder by its path.
+- `new sync folder…` makes a new sync folder. If pasaran found two clouds or more, choose the cloud first. In Dropbox and OneDrive, the new folder goes in `Apps/`. In Nextcloud and in other folders, it goes at the top level. pasaran asks if it must encrypt the folder. Then it asks for a new master password.
 
 Then type the master password. If the sync folder has E2EE, this is the master password of your Joplin apps. pasaran uses the same password for its local copy. pasaran asks for the password at each start.
 
@@ -165,9 +165,27 @@ pasaran syncs:
 
 The bottom border of the tree shows the sync state: `syncing…`, `synced HH:MM`, `sync error`, or `folder missing`. After a sync with changes, the status line shows the number of notes up and down, and the number of conflicts.
 
-Conflicts work as in Joplin. If a note changed in pasaran and in a different app, pasaran keeps both versions. The note gets the version from the sync folder, and a copy of the pasaran version goes to the `Conflicts` notebook. For notebooks and attachments, the version in the sync folder wins. pasaran also moves the notes of a Dropbox "conflicted copy" file to `Conflicts`.
+Conflicts work as in Joplin. If a note changed in pasaran and in a different app, pasaran keeps both versions. The note gets the version from the sync folder, and a copy of the pasaran version goes to the `Conflicts` notebook. For notebooks and attachments, the version in the sync folder wins. pasaran also moves the notes of the conflict files of Dropbox, OneDrive, and Nextcloud to `Conflicts`. pasaran uses a conflict file only if it is a note. It leaves other files alone and shows a warning.
 
 Two pasaran programs cannot use the same sync folder at the same time.
+
+## Clouds and phones
+
+pasaran works with a folder on your disk. It does not connect to a cloud itself. A cloud app on your computer keeps the folder in sync. If you use only computers, any tool that keeps a folder in sync works, for example Syncthing.
+
+The Joplin apps on Android and iOS connect to the cloud directly. They show the same notes as pasaran if they use the same cloud folder:
+
+| Cloud | Folder on your computer | Setting in the Joplin phone app |
+|---|---|---|
+| Dropbox | `~/Dropbox/Apps/Joplin`, from the Dropbox app | Dropbox |
+| OneDrive | `~/OneDrive/Apps/Joplin`, from the OneDrive app or the `onedrive` client on Linux | OneDrive |
+| Nextcloud | `~/Nextcloud/NAME`, from the Nextcloud desktop app | Nextcloud, with the URL `https://SERVER/remote.php/dav/files/USER/NAME` |
+
+- With Dropbox and OneDrive, the Joplin phone app uses only `Apps/Joplin`. Use that folder in pasaran too.
+- The folder must be fully on your disk. Turn off online-only files for this folder: Files On-Demand in OneDrive, virtual files in Nextcloud, and online-only files in Dropbox.
+- For Nextcloud, the Joplin documentation tells you to stop the desktop sync of the Joplin folder. pasaran needs that sync.
+- The OneDrive and Nextcloud setups are not tested yet with a phone.
+- Syncthing, Google Drive, and iCloud work between computers, but the Joplin phone apps cannot use them.
 
 ## Notebooks
 
