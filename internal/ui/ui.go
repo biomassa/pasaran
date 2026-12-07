@@ -93,7 +93,7 @@ func Box(title string, lines []string, w int, borderHex string) string {
 // the title. The side columns stay empty, so that the text keeps the position that it has in
 // a Box. If sep is true, the right column is a vertical line in sepHex that separates the
 // pane from the pane at its right, and the top and the bottom line join it with ┬ and ┴.
-// lineHex is the color of the top line: the accent for the pane with the focus.
+// lineHex is the color of the top line. The title has its own padding: it touches the line.
 func Pane(title string, lines []string, w int, lineHex, sepHex string, sep bool) string {
 	return strings.Join(PaneLines(title, lines, w, lineHex, sepHex, sep), "\n")
 }
@@ -117,9 +117,9 @@ func PaneLinesFoot(title, foot string, lines []string, w int, lineHex, sepHex st
 	if title == "" {
 		out = append(out, top.Render(strings.Repeat("─", inner+1))+end)
 	} else {
-		title = Trunc(title, max(0, inner-4))
-		fill := max(0, inner-3-lipgloss.Width(title))
-		out = append(out, top.Render("── ")+title+top.Render(" "+strings.Repeat("─", fill))+end)
+		title = Trunc(title, max(0, inner-3))
+		fill := max(0, inner-1-lipgloss.Width(title))
+		out = append(out, top.Render("──")+title+top.Render(strings.Repeat("─", fill))+end)
 	}
 	for _, l := range lines {
 		out = append(out, " "+l+side)

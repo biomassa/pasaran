@@ -56,37 +56,30 @@ func (m *Model) screen() string {
 	var panes [][]string
 	if m.showTree {
 		tr := m.treeRect()
-		border := theme.Border
 		st := theme.St(theme.Muted).Bold(true)
-		if m.focus == focusTree {
-			border = theme.Accent
-			st = theme.St(theme.Fg(theme.Accent)).Bold(true)
-		}
 		sb := m.side()
 		label, room := sb.SortLabel(), max(0, tr.w-7)
 		if lipgloss.Width(label) > room && m.nt.Extra != "" {
 			label = m.nt.Extra // the sync state matters more than the sort
 		}
-		title, foot := st.Render(sb.Title()), st.Render(ui.Trunc(label, room))
-		if sb.Title() == "" {
-			title = ""
+		name := "Notebooks"
+		if f := sb.Title(); f != "" {
+			name += " " + f // the filter
 		}
-		panes = append(panes, ui.PaneLinesFoot(title, foot, ui.PadLines(append(make([]string, m.paneGap()), sb.View(tr.w-2, max(1, tr.h-2-m.paneGap()), m.focus == focusTree)...), tr.w-2, tr.h-2), tr.w, border, theme.Border, true))
+		title, foot := paneChip(name, m.focus == focusTree), st.Render(ui.Trunc(label, room))
+		panes = append(panes, ui.PaneLinesFoot(title, foot, ui.PadLines(append(make([]string, m.paneGap()), sb.View(tr.w-2, max(1, tr.h-2-m.paneGap()), m.focus == focusTree)...), tr.w-2, tr.h-2), tr.w, theme.Border, theme.Border, true))
 	}
-	border := theme.Border
-	docTitle := "" // the note shows its title as the heading of its first line
-	if m.doc.isNote() {
-		docTitle = m.noteState()
+	name := "Note"
+	switch {
+	case m.doc.image:
+		name = "Image"
+	case m.doc.isNote():
+		if s := m.noteState(); s != "" {
+			name += " · " + s
+		}
 	}
-	title := theme.St(theme.Muted).Bold(true).Render(docTitle)
-	if m.focus == focusDoc {
-		border = theme.Accent
-		title = theme.St(theme.Fg(theme.Accent)).Bold(true).Render(docTitle)
-	}
-	if docTitle == "" {
-		title = ""
-	}
-	panes = append(panes, ui.PaneLines(title, m.docLines(dr.w-2, dr.h-2), dr.w, border, theme.Border, false))
+	title := paneChip(name, m.focus == focusDoc)
+	panes = append(panes, ui.PaneLines(title, m.docLines(dr.w-2, dr.h-2), dr.w, theme.Border, theme.Border, false))
 	// The lines of the panes have their exact widths, so a join does not measure them again.
 	var sb strings.Builder
 	for i := range panes[0] {
@@ -427,4 +420,13 @@ func (m *Model) docCursor() *tea.Cursor {
 	x := dr.x + 2 + r.Indent() + cx // the pane border, the row margin, the indent, and the cells before the cursor
 	y := 1 + m.textTop() + cy
 	return newCursor(min(x, dr.x+dr.w-2), y, m.docCursorShape())
+}
+
+// paneChip is the title of a pane in its top border. The pane with the focus shows it as a
+// chip: bold, in reverse video with the accent. The other pane shows it in gray.
+func paneChip(name string, focused bool) string {
+	if focused {
+		return theme.St(theme.Fg(theme.Accent)).Bold(true).Reverse(true).Render(" " + name + " ")
+	}
+	return theme.St(theme.Muted).Bold(true).Render(" " + name + " ")
 }
