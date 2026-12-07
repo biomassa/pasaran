@@ -74,7 +74,7 @@ func TestDropboxRoots(t *testing.T) {
 func TestFindAndCheckTargets(t *testing.T) {
 	home, target := fixtureHome(t)
 	os.MkdirAll(filepath.Join(home, "Dropbox", "Apps", "Other"), 0o755)
-	got := findTargets(filepath.Join(home, "Dropbox"))
+	got := findTargets(cloud{"Dropbox", filepath.Join(home, "Dropbox")})
 	if len(got) != 1 || got[0] != target {
 		t.Fatalf("targets %v", got)
 	}
@@ -219,11 +219,11 @@ func TestPickExistingFolderFlow(t *testing.T) {
 		SaveSyncDir: func(d string) error { saved = d; return nil },
 	})
 	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	if r := a.pickerRows(); r[0] != "Joplin" {
+	if r := a.pickerRows(); r[0] != "Joplin · Dropbox" {
 		t.Fatalf("rows %v", r)
 	}
-	if !strings.Contains(a.View().Content, "Dropbox: ~/Dropbox") {
-		t.Fatal("no Dropbox header")
+	if !strings.Contains(a.View().Content, "found: Dropbox") {
+		t.Fatal("no cloud header")
 	}
 	drive(t, a, "enter")
 	if saved != target || a.scr != scrPassword {
@@ -255,11 +255,95 @@ func TestMissingFolderFromConfig(t *testing.T) {
 	}
 }
 
-func TestNoDropboxHeader(t *testing.T) {
+func TestNoCloudHeader(t *testing.T) {
 	a := NewApp(AppOptions{Options: Options{Config: config.Defaults()}, DataDir: t.TempDir(), Home: t.TempDir()})
 	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	if !strings.Contains(a.View().Content, "no Dropbox folder found") {
+	if !strings.Contains(a.View().Content, "no cloud folder found") {
 		t.Fatal("no header")
+	}
+}
+
+// TestCloudRoots checks the OneDrive and Nextcloud search, from their config files and from
+// the usual folders.
+func TestCloudRoots(t *testing.T) {
+	home := t.TempDir()
+	od := filepath.Join(home, "od")
+	nc := filepath.Join(home, "nc")
+	os.MkdirAll(od, 0o755)
+	os.MkdirAll(nc, 0o755)
+	os.MkdirAll(filepath.Join(home, ".config", "onedrive"), 0o755)
+	os.WriteFile(filepath.Join(home, ".config", "onedrive", "config"), []byte("# x\nsync_dir = \"~/od\"\n"), 0o644)
+	os.MkdirAll(filepath.Join(home, ".config", "Nextcloud"), 0o755)
+	os.WriteFile(filepath.Join(home, ".config", "Nextcloud", "nextcloud.cfg"),
+		[]byte("[Accounts]\n0\\Folders\\1\\localPath="+nc+"/\n0\\Folders\\1\\paused=false\n"), 0o644)
+	if r := onedriveRoots(home); len(r) != 1 || r[0] != od {
+		t.Fatalf("onedrive %v", r)
+	}
+	if r := nextcloudRoots(home); len(r) != 1 || r[0] != nc {
+		t.Fatalf("nextcloud %v", r)
+	}
+	os.MkdirAll(filepath.Join(home, "OneDrive"), 0o755)
+	os.MkdirAll(filepath.Join(home, "Nextcloud"), 0o755)
+	if r := onedriveRoots(home); len(r) != 2 || r[1] != filepath.Join(home, "OneDrive") {
+		t.Fatalf("onedrive %v", r)
+	}
+	if r := nextcloudRoots(home); len(r) != 2 || r[1] != filepath.Join(home, "Nextcloud") {
+		t.Fatalf("nextcloud %v", r)
+	}
+}
+
+// writeTarget makes a minimal sync folder: findTargets needs only info.json.
+func writeTarget(t *testing.T, dir string) {
+	t.Helper()
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "info.json"), []byte(`{"version":3}`), 0o644)
+}
+
+func TestSeveralClouds(t *testing.T) {
+	home := t.TempDir()
+	writeTarget(t, filepath.Join(home, "Dropbox", "Apps", "Joplin"))
+	writeTarget(t, filepath.Join(home, "OneDrive", "Apps", "Joplin"))
+	writeTarget(t, filepath.Join(home, "Nextcloud", "Notes"))
+	writeTarget(t, filepath.Join(home, "Nextcloud", "Apps", "NotThis")) // Nextcloud: top level only
+	sync := filepath.Join(home, "Sync")
+	writeTarget(t, filepath.Join(sync, "J"))
+	var saved string
+	a := NewApp(AppOptions{Options: Options{Config: config.Defaults()}, DataDir: t.TempDir(), Home: home,
+		SaveSyncDir: func(d string) error { saved = d; return nil }})
+	a.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	want := "Joplin · Dropbox|Joplin · OneDrive|Notes · Nextcloud|other cloud folder…|enter a path…|new sync folder…"
+	if got := strings.Join(a.pickerRows(), "|"); got != want {
+		t.Fatalf("rows %q", got)
+	}
+	if !strings.Contains(a.View().Content, "found: Dropbox, OneDrive, Nextcloud") {
+		t.Fatal("header")
+	}
+	// other cloud folder…: its sync folders join the list, with the path as the label.
+	drive(t, a, "down", "down", "down", "enter", "~/Sync", "enter")
+	if got := a.pickerRows()[3]; got != "J · ~/Sync" {
+		t.Fatalf("row %q", got)
+	}
+	if !strings.Contains(a.View().Content, "found: Dropbox, OneDrive, Nextcloud, ~/Sync") {
+		t.Fatal("header with the typed folder")
+	}
+	// new sync folder…: the cloud list, then the name.
+	a.cur = len(a.pickerRows()) - 1
+	drive(t, a, "enter")
+	if a.scr != scrCloud || strings.Join(a.cloudRows(), "|") != "Dropbox · ~/Dropbox/Apps|OneDrive · ~/OneDrive/Apps|Nextcloud · ~/Nextcloud|~/Sync|a path…" {
+		t.Fatalf("screen %v rows %q", a.scr, a.cloudRows())
+	}
+	drive(t, a, "esc")
+	if a.scr != scrPicker {
+		t.Fatal("esc")
+	}
+	a.cur = len(a.pickerRows()) - 1
+	drive(t, a, "enter", "down", "down", "enter")
+	if !strings.Contains(a.View().Content, "name of the new folder: ") {
+		t.Fatal("Nextcloud prompt")
+	}
+	drive(t, a, "New", "enter")
+	if saved != filepath.Join(home, "Nextcloud", "New") || a.scr != scrEncrypt {
+		t.Fatalf("saved %q err %q", saved, a.err)
 	}
 }
 

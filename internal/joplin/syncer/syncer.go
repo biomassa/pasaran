@@ -60,9 +60,11 @@ var keepKeys = map[string]bool{
 	"deleted_time": true, "type_": true, "is_locked": true, "extracted_resource_ids": true,
 }
 
-// conflictedCopy matches the names that the Dropbox daemon gives to the
-// conflicted copies of item files.
-var conflictedCopy = regexp.MustCompile(`(?i)^([0-9a-f]{32}) \(.*conflicted copy.*\)\.md$`)
+// conflictedCopy matches the names that cloud apps give to the conflicted copies of item
+// files: the item id, more text, then ".md". Dropbox and Nextcloud write
+// "ID (conflicted copy …).md", the Linux onedrive client "ID-HOST-safeBackup-0001.md".
+// importConflictedCopies uses a file only if it is a note with that id.
+var conflictedCopy = regexp.MustCompile(`(?i)^([0-9a-f]{32}).+\.md$`)
 
 // Report sums up one sync.
 type Report struct {
@@ -660,16 +662,16 @@ func (e *Engine) importConflictedCopies(ctx context.Context) error {
 		}
 		rem, err := item.Parse(string(raw))
 		if err != nil || rem.ID() != m[1] {
-			e.rep.warn("Dropbox conflicted copy %s: not a valid item, left alone", s.Path)
+			e.rep.warn("conflicted copy %s: not a valid item, left alone", s.Path)
 			continue
 		}
 		if rem.Type() != item.TypeNote {
-			e.rep.warn("Dropbox conflicted copy %s: not a note, left alone", s.Path)
+			e.rep.warn("conflicted copy %s: not a note, left alone", s.Path)
 			continue
 		}
 		plain, ok, err := e.decrypt(rem)
 		if err != nil || !ok {
-			e.rep.warn("Dropbox conflicted copy %s: cannot decrypt, left alone", s.Path)
+			e.rep.warn("conflicted copy %s: cannot decrypt, left alone", s.Path)
 			continue
 		}
 		orig := e.Repo.Get(m[1])

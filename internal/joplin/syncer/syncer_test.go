@@ -3,6 +3,7 @@ package syncer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -235,6 +236,50 @@ func TestDropboxConflictedCopy(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("no conflict note")
+	}
+}
+
+// TestOtherCloudConflictFiles checks the conflict file names of Nextcloud and OneDrive, and
+// that a file with an id prefix that is not a note with that id stays.
+func TestOtherCloudConflictFiles(t *testing.T) {
+	target := fixtureTarget(t)
+	e, r := newEngine(t, target)
+	mustSync(t, e)
+	n := findNote(t, r, "Hello note")
+	names := []string{
+		n.ID() + " (conflicted copy dingus 2026-12-07 101010).md", // Nextcloud
+		n.ID() + "-laptop-safeBackup-0001.md",                     // Linux onedrive client
+		n.ID() + "-laptop.md",                                     // OneDrive, as reported
+	}
+	for i, name := range names {
+		other := n.Clone()
+		other.Body = fmt.Sprintf("edit %d", i)
+		content, err := e.serializeForSync(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(target, name), []byte(content), 0o644)
+	}
+	junk := n.ID() + "-notes.md"
+	os.WriteFile(filepath.Join(target, junk), []byte("just text"), 0o644)
+
+	rep := mustSync(t, e)
+	if rep.Conflicts != 3 {
+		t.Fatalf("%+v", rep)
+	}
+	for _, name := range names {
+		if _, err := os.Stat(filepath.Join(target, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s must be deleted after import", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(target, junk)); err != nil {
+		t.Fatal("a file that is not a note must stay")
+	}
+	if len(rep.Warnings) != 1 || rep.Warnings[0] != "conflicted copy "+junk+": not a valid item, left alone" {
+		t.Fatalf("warnings %v", rep.Warnings)
+	}
+	if got := r.Get(n.ID()).Body; got != n.Body {
+		t.Fatalf("the note changed: %q", got)
 	}
 }
 

@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -38,7 +40,7 @@ type AppOptions struct {
 	PickFolder bool
 	// DataDir holds the local copies, one per sync folder.
 	DataDir string
-	// Home is the home directory, for the Dropbox search. Tests change it.
+	// Home is the home directory, for the cloud folder search. Tests change it.
 	Home string
 	// SaveSyncDir saves the chosen folder; nil saves it in the config file.
 	SaveSyncDir func(string) error
@@ -48,6 +50,7 @@ type screen int
 
 const (
 	scrPicker screen = iota
+	scrCloud         // the cloud of a new sync folder
 	scrPrompt
 	scrEncrypt
 	scrNewPassword
@@ -57,9 +60,10 @@ const (
 type promptKind int
 
 const (
-	promptDropbox promptKind = iota
+	promptCloud promptKind = iota // other cloud folder
 	promptPath
-	promptNewName
+	promptNewName // a new folder in the Apps folder of a cloud
+	promptNewTop  // a new folder at the top level of a cloud
 )
 
 // App is the program: the start screens, then the Model.
@@ -68,20 +72,22 @@ type App struct {
 	main          *Model
 	width, height int
 
-	scr     screen
-	dropbox string   // the Dropbox folder in use, "" if none was found
-	targets []string // the sync folders in Dropbox/Apps
-	cur     int
-	prompt  promptKind
-	input   textinput.Model
-	input2  textinput.Model // the repeat of a new password
-	second  bool            // the repeat field has the focus
-	syncDir string
-	newDir  bool // the folder was just made
-	encrypt bool
-	err     string
-	missing bool // the sync folder of the config is gone
-	busy    bool
+	scr      screen
+	clouds   []cloud  // the cloud folders found, then the one typed at "other cloud folder…"
+	other    *cloud   // the folder typed at "other cloud folder…"
+	targets  []target // the sync folders in the clouds
+	newCloud cloud    // the cloud of a new sync folder
+	cur      int
+	prompt   promptKind
+	input    textinput.Model
+	input2   textinput.Model // the repeat of a new password
+	second   bool            // the repeat field has the focus
+	syncDir  string
+	newDir   bool // the folder was just made
+	encrypt  bool
+	err      string
+	missing  bool // the sync folder of the config is gone
+	busy     bool
 }
 
 type unlockedMsg struct {
@@ -223,25 +229,29 @@ func (a *App) content() (title string, lines []string, hint string) {
 	switch a.scr {
 	case scrPicker:
 		title = "choose the Joplin sync folder"
-		if a.dropbox != "" {
-			lines = append(lines, theme.St(theme.Muted).Render("Dropbox: "+tildePath(a.dropbox, a.o.Home)), "")
-		} else {
-			lines = append(lines, theme.St(theme.Muted).Render("no Dropbox folder found"), "")
-		}
-		for i, r := range a.pickerRows() {
-			if i == a.cur {
-				lines = append(lines, sel.Render(" ▸ "+r+" "))
-			} else {
-				lines = append(lines, text.Render("   "+r))
+		if len(a.clouds) > 0 {
+			var names []string
+			for _, c := range a.clouds {
+				names = append(names, c.label(a.o.Home))
 			}
+			lines = append(lines, theme.St(theme.Muted).Render("found: "+strings.Join(names, ", ")), "")
+		} else {
+			lines = append(lines, theme.St(theme.Muted).Render("no cloud folder found"), "")
 		}
+		lines = append(lines, a.rowLines(a.pickerRows(), text, sel)...)
+		hint = "enter choose · esc back · ctrl+q quit"
+	case scrCloud:
+		title = "choose the Joplin sync folder"
+		lines = append(lines, text.Render("where should the new sync folder go?"), "")
+		lines = append(lines, a.rowLines(a.cloudRows(), text, sel)...)
 		hint = "enter choose · esc back · ctrl+q quit"
 	case scrPrompt:
 		title = "choose the Joplin sync folder"
 		label := map[promptKind]string{
-			promptDropbox: "Dropbox folder: ",
+			promptCloud:   "cloud folder: ",
 			promptPath:    "sync folder path: ",
 			promptNewName: "name of the new folder in Apps/: ",
+			promptNewTop:  "name of the new folder: ",
 		}[a.prompt]
 		lines = append(lines, text.Render(label)+a.input.View())
 		hint = "enter choose · esc back · ctrl+q quit"
@@ -276,77 +286,235 @@ func tildePath(p, home string) string {
 // ---- the folder picker ----
 
 const (
-	rowOtherDropbox = "other Dropbox folder…"
-	rowEnterPath    = "enter a path…"
-	rowNewFolder    = "new sync folder…"
+	rowOtherCloud = "other cloud folder…"
+	rowEnterPath  = "enter a path…"
+	rowNewFolder  = "new sync folder…"
+	rowAPath      = "a path…"
 )
+
+// cloud is a folder that a cloud app keeps in sync: Dropbox, OneDrive, Nextcloud, or a
+// folder that the user typed.
+type cloud struct {
+	name string // "Dropbox", "OneDrive", "Nextcloud", or "" for a typed folder
+	root string
+}
+
+// label is the name of the cloud, or the path of a typed folder.
+func (c cloud) label(home string) string {
+	if c.name == "" {
+		return tildePath(c.root, home)
+	}
+	return c.name
+}
+
+// inApps reports whether the sync folders of the cloud are in its Apps folder, as Joplin
+// makes them for Dropbox and OneDrive.
+func (c cloud) inApps() bool { return c.name == "Dropbox" || c.name == "OneDrive" }
+
+// target is a sync folder and its cloud.
+type target struct {
+	path  string
+	cloud cloud
+}
+
+// rowLines draws the rows of a list, with the cursor row selected.
+func (a *App) rowLines(rows []string, text, sel lipgloss.Style) []string {
+	var lines []string
+	for i, r := range rows {
+		if i == a.cur {
+			lines = append(lines, sel.Render(" ▸ "+r+" "))
+		} else {
+			lines = append(lines, text.Render("   "+r))
+		}
+	}
+	return lines
+}
 
 func (a *App) pickerRows() []string {
 	var rows []string
 	for _, t := range a.targets {
-		rows = append(rows, filepath.Base(t))
+		rows = append(rows, filepath.Base(t.path)+" · "+t.cloud.label(a.o.Home))
 	}
-	return append(rows, rowOtherDropbox, rowEnterPath, rowNewFolder)
+	return append(rows, rowOtherCloud, rowEnterPath, rowNewFolder)
+}
+
+// cloudRows are the rows of the cloud list of a new sync folder.
+func (a *App) cloudRows() []string {
+	var rows []string
+	for _, c := range a.clouds {
+		where := tildePath(c.root, a.o.Home)
+		if c.inApps() {
+			where = tildePath(filepath.Join(c.root, "Apps"), a.o.Home)
+		}
+		if c.name == "" {
+			rows = append(rows, where)
+		} else {
+			rows = append(rows, c.name+" · "+where)
+		}
+	}
+	return append(rows, rowAPath)
 }
 
 func (a *App) openPicker() {
 	a.scr, a.err, a.cur = scrPicker, "", 0
-	if a.dropbox == "" {
-		if roots := dropboxRoots(a.o.Home); len(roots) > 0 {
-			a.dropbox = roots[0]
+	a.clouds = findClouds(a.o.Home)
+	if a.other != nil && !slices.ContainsFunc(a.clouds, func(c cloud) bool { return c.root == a.other.root }) {
+		a.clouds = append(a.clouds, *a.other)
+	}
+	a.targets = nil
+	for _, c := range a.clouds {
+		for _, p := range findTargets(c) {
+			a.targets = append(a.targets, target{p, c})
 		}
 	}
-	a.targets = findTargets(a.dropbox)
+}
+
+// newFolder starts "new sync folder…": the cloud list with two clouds or more, else the
+// name prompt of the one cloud, else the path prompt.
+func (a *App) newFolder() {
+	switch len(a.clouds) {
+	case 0:
+		a.openPrompt(promptPath)
+		a.newDir = true
+	case 1:
+		a.newIn(a.clouds[0])
+	default:
+		a.scr, a.err, a.cur = scrCloud, "", 0
+	}
+}
+
+// newIn asks the name of a new sync folder in cloud c.
+func (a *App) newIn(c cloud) {
+	a.newCloud = c
+	if c.inApps() {
+		a.openPrompt(promptNewName)
+	} else {
+		a.openPrompt(promptNewTop)
+	}
+}
+
+// findClouds finds the cloud folders: Dropbox, OneDrive and Nextcloud, the first folder of
+// each.
+func findClouds(home string) []cloud {
+	var out []cloud
+	for _, f := range []struct {
+		name  string
+		roots func(string) []string
+	}{{"Dropbox", dropboxRoots}, {"OneDrive", onedriveRoots}, {"Nextcloud", nextcloudRoots}} {
+		if r := f.roots(home); len(r) > 0 && !slices.ContainsFunc(out, func(c cloud) bool { return c.root == r[0] }) {
+			out = append(out, cloud{f.name, r[0]})
+		}
+	}
+	return out
+}
+
+// existingDirs returns the paths that are directories, without repeats, in order.
+func existingDirs(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if p == "" || slices.Contains(out, p) {
+			continue
+		}
+		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// globSorted returns the matches of a pattern, sorted.
+func globSorted(pattern string) []string {
+	m, _ := filepath.Glob(pattern)
+	sort.Strings(m)
+	return m
 }
 
 // dropboxRoots finds the Dropbox folders: from Dropbox's own info.json,
 // then the usual places on Linux and macOS.
 func dropboxRoots(home string) []string {
-	var out []string
-	seen := map[string]bool{}
-	add := func(p string) {
-		if p == "" || seen[p] {
-			return
-		}
-		if st, err := os.Stat(p); err == nil && st.IsDir() {
-			seen[p] = true
-			out = append(out, p)
-		}
-	}
+	var paths []string
 	if raw, err := os.ReadFile(filepath.Join(home, ".dropbox", "info.json")); err == nil {
 		var info map[string]struct {
 			Path string `json:"path"`
 		}
 		if json.Unmarshal(raw, &info) == nil {
-			add(info["personal"].Path)
-			add(info["business"].Path)
+			paths = append(paths, info["personal"].Path, info["business"].Path)
 		}
 	}
-	if m, _ := filepath.Glob(filepath.Join(home, "Library", "CloudStorage", "Dropbox*")); len(m) > 0 {
-		sort.Strings(m)
-		for _, p := range m {
-			add(p)
-		}
-	}
-	add(filepath.Join(home, "Dropbox"))
-	return out
+	paths = append(paths, globSorted(filepath.Join(home, "Library", "CloudStorage", "Dropbox*"))...)
+	return existingDirs(append(paths, filepath.Join(home, "Dropbox")))
 }
 
-// findTargets lists the folders in Dropbox/Apps that hold an info.json.
-func findTargets(dropbox string) []string {
-	if dropbox == "" {
-		return nil
+// onedriveRoots finds the OneDrive folders: the sync_dir of the Linux onedrive client, then
+// the usual places on macOS and Linux.
+func onedriveRoots(home string) []string {
+	var paths []string
+	if raw, err := os.ReadFile(filepath.Join(home, ".config", "onedrive", "config")); err == nil {
+		for _, l := range strings.Split(string(raw), "\n") {
+			k, v, ok := strings.Cut(strings.TrimSpace(l), "=")
+			if ok && strings.TrimSpace(k) == "sync_dir" {
+				paths = append(paths, expandHome(strings.Trim(strings.TrimSpace(v), `"`), home))
+			}
+		}
 	}
-	apps := filepath.Join(dropbox, "Apps")
-	entries, err := os.ReadDir(apps)
-	if err != nil {
-		return nil
+	paths = append(paths, globSorted(filepath.Join(home, "Library", "CloudStorage", "OneDrive*"))...)
+	return existingDirs(append(paths, filepath.Join(home, "OneDrive")))
+}
+
+// nextcloudLocal matches a folder of nextcloud.cfg, such as 0\Folders\1\localPath=/home/u/Nextcloud/.
+var nextcloudLocal = regexp.MustCompile(`^\d+\\Folders(?:WithPlaceholders)?\\\d+\\localPath=(.+)$`)
+
+// nextcloudRoots finds the Nextcloud folders: from the config file of the Nextcloud desktop
+// app on Linux and macOS, then the usual places.
+func nextcloudRoots(home string) []string {
+	var paths []string
+	for _, cfg := range []string{
+		filepath.Join(home, ".config", "Nextcloud", "nextcloud.cfg"),
+		filepath.Join(home, "Library", "Preferences", "Nextcloud", "nextcloud.cfg"),
+	} {
+		raw, err := os.ReadFile(cfg)
+		if err != nil {
+			continue
+		}
+		for _, l := range strings.Split(string(raw), "\n") {
+			if m := nextcloudLocal.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
+				paths = append(paths, filepath.Clean(m[1]))
+			}
+		}
+	}
+	paths = append(paths, globSorted(filepath.Join(home, "Library", "CloudStorage", "Nextcloud*"))...)
+	return existingDirs(append(paths, filepath.Join(home, "Nextcloud")))
+}
+
+// findTargets lists the sync folders of a cloud: the folders that hold an info.json, in Apps
+// for Dropbox and OneDrive, at the top level for Nextcloud, and in both places for a typed
+// folder. A typed folder that is a sync folder itself is a target too.
+func findTargets(c cloud) []string {
+	var dirs []string
+	if c.inApps() || c.name == "" {
+		dirs = append(dirs, filepath.Join(c.root, "Apps"))
+	}
+	if !c.inApps() {
+		dirs = append(dirs, c.root)
 	}
 	var out []string
-	for _, e := range entries {
-		p := filepath.Join(apps, e.Name())
-		if _, err := os.Stat(filepath.Join(p, "info.json")); e.IsDir() && err == nil {
+	add := func(p string) {
+		if _, err := os.Stat(filepath.Join(p, "info.json")); err == nil && !slices.Contains(out, p) {
 			out = append(out, p)
+		}
+	}
+	if c.name == "" {
+		add(c.root)
+	}
+	for _, d := range dirs {
+		entries, err := os.ReadDir(d)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				add(filepath.Join(d, e.Name()))
+			}
 		}
 	}
 	return out
@@ -446,23 +614,35 @@ func (a *App) key(msg tea.KeyPressMsg) tea.Cmd {
 			a.err = ""
 			switch r := rows[a.cur]; {
 			case a.cur < len(a.targets):
-				return a.choose(a.targets[a.cur])
-			case r == rowOtherDropbox:
-				a.openPrompt(promptDropbox)
+				return a.choose(a.targets[a.cur].path)
+			case r == rowOtherCloud:
+				a.openPrompt(promptCloud)
 			case r == rowEnterPath:
 				a.openPrompt(promptPath)
 			case r == rowNewFolder:
-				if a.dropbox == "" {
-					a.openPrompt(promptPath)
-					a.newDir = true
-				} else {
-					a.openPrompt(promptNewName)
-				}
+				a.newFolder()
 			}
 		case "esc":
 			if a.syncDir != "" {
 				a.openPassword()
 			}
+		}
+	case scrCloud:
+		rows := a.cloudRows()
+		switch k {
+		case "up":
+			a.cur = max(0, a.cur-1)
+		case "down":
+			a.cur = min(len(rows)-1, a.cur+1)
+		case "enter":
+			if a.cur < len(a.clouds) {
+				a.newIn(a.clouds[a.cur])
+			} else {
+				a.openPrompt(promptPath)
+				a.newDir = true
+			}
+		case "esc":
+			a.openPicker()
 		}
 	case scrPrompt:
 		switch k {
@@ -542,26 +722,30 @@ func (a *App) promptDone(v string) tea.Cmd {
 	}
 	home := a.o.Home
 	switch {
-	case a.prompt == promptDropbox:
+	case a.prompt == promptCloud:
 		p := expandHome(v, home)
 		if st, err := os.Stat(p); err != nil || !st.IsDir() {
 			a.err = "not a folder: " + v
 			return nil
 		}
-		a.dropbox = p
+		a.other = &cloud{root: filepath.Clean(p)}
 		a.openPicker()
 		return nil
 	case a.prompt == promptPath && !a.newDir:
 		return a.choose(expandHome(v, home))
 	}
-	// A new sync folder: a name in Dropbox/Apps, or a full path.
+	// A new sync folder: a name in the Apps folder or at the top level of a cloud, or a
+	// full path.
 	p := expandHome(v, home)
-	if a.prompt == promptNewName {
+	if a.prompt == promptNewName || a.prompt == promptNewTop {
 		if strings.ContainsAny(v, `/\`) || v == "." || v == ".." {
 			a.err = "not a folder name: " + v
 			return nil
 		}
-		p = filepath.Join(a.dropbox, "Apps", v)
+		p = filepath.Join(a.newCloud.root, v)
+		if a.prompt == promptNewName {
+			p = filepath.Join(a.newCloud.root, "Apps", v)
+		}
 	}
 	if entries, err := os.ReadDir(p); err == nil && len(entries) > 0 {
 		a.err = "the folder is not empty: " + p
