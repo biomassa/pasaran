@@ -74,7 +74,7 @@ func TestDropboxRoots(t *testing.T) {
 func TestFindAndCheckTargets(t *testing.T) {
 	home, target := fixtureHome(t)
 	os.MkdirAll(filepath.Join(home, "Dropbox", "Apps", "Other"), 0o755)
-	got := findTargets(cloud{"Dropbox", filepath.Join(home, "Dropbox")})
+	got := findTargets(cloud{name: "Dropbox", root: filepath.Join(home, "Dropbox")})
 	if len(got) != 1 || got[0] != target {
 		t.Fatalf("targets %v", got)
 	}
@@ -433,5 +433,28 @@ func TestRepeatedTitleHiddenInViewMode(t *testing.T) {
 	}
 	if count != 2 || !strings.Contains(lines[0], "saved") {
 		t.Fatalf("edit mode:\n%s", strings.Join(lines[:8], "\n"))
+	}
+}
+
+func TestTwoFoldersOfOneCloud(t *testing.T) {
+	home := t.TempDir()
+	work := filepath.Join(home, "Dropbox (Work)")
+	writeTarget(t, filepath.Join(home, "Dropbox", "Apps", "Joplin"))
+	writeTarget(t, filepath.Join(work, "Apps", "Joplin"))
+	writeTarget(t, filepath.Join(home, "Nextcloud", "Notes"))
+	os.MkdirAll(filepath.Join(home, ".dropbox"), 0o755)
+	os.WriteFile(filepath.Join(home, ".dropbox", "info.json"), []byte(`{"business":{"path":"`+work+`"}}`), 0o644)
+	os.Symlink(filepath.Join(home, "Nextcloud"), filepath.Join(home, "nc-link")) // not a second folder
+	a := NewApp(AppOptions{Options: Options{Config: config.Defaults()}, DataDir: t.TempDir(), Home: home})
+	a.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
+	want := "Joplin · Dropbox ~/Dropbox (Work)|Joplin · Dropbox ~/Dropbox|Notes · Nextcloud"
+	if got := strings.Join(a.pickerRows()[:3], "|"); got != want {
+		t.Fatalf("rows %q", got)
+	}
+	if _, lines, _ := a.content(); !strings.Contains(lines[0], "found: Dropbox ~/Dropbox (Work), Dropbox ~/Dropbox, Nextcloud") {
+		t.Fatalf("header %q", lines[0])
+	}
+	if got := strings.Join(a.cloudRows(), "|"); got != "Dropbox · ~/Dropbox (Work)/Apps|Dropbox · ~/Dropbox/Apps|Nextcloud · ~/Nextcloud|a path…" {
+		t.Fatalf("cloud rows %q", got)
 	}
 }

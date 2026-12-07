@@ -185,7 +185,8 @@ The Joplin apps on Android and iOS connect to the cloud directly. They show the 
 - The folder must be fully on your disk. Turn off online-only files for this folder: Files On-Demand in OneDrive, virtual files in Nextcloud, and online-only files in Dropbox.
 - For Nextcloud, the Joplin documentation tells you to stop the desktop sync of the Joplin folder. pasaran needs that sync.
 - The OneDrive and Nextcloud setups are not tested yet with a phone.
-- Syncthing, Google Drive, and iCloud work between computers, but the Joplin phone apps cannot use them.
+- On Android, the Joplin app can also use a folder on the phone (the File system setting). Syncthing can keep that folder in sync with the folder of pasaran. The Joplin app on iOS cannot do this.
+- Google Drive and iCloud work between computers, but the Joplin phone apps cannot use them.
 
 ## Notebooks
 

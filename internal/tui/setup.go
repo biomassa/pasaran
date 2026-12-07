@@ -297,12 +297,17 @@ const (
 type cloud struct {
 	name string // "Dropbox", "OneDrive", "Nextcloud", or "" for a typed folder
 	root string
+	many bool // the cloud has more folders: the label shows the path
 }
 
-// label is the name of the cloud, or the path of a typed folder.
+// label is the name of the cloud, with the path if the cloud has more folders, or the path
+// of a typed folder.
 func (c cloud) label(home string) string {
-	if c.name == "" {
+	switch {
+	case c.name == "":
 		return tildePath(c.root, home)
+	case c.many:
+		return c.name + " " + tildePath(c.root, home)
 	}
 	return c.name
 }
@@ -393,29 +398,48 @@ func (a *App) newIn(c cloud) {
 	}
 }
 
-// findClouds finds the cloud folders: Dropbox, OneDrive and Nextcloud, the first folder of
-// each.
+// findClouds finds the cloud folders: all the folders of Dropbox, OneDrive and Nextcloud.
 func findClouds(home string) []cloud {
 	var out []cloud
+	seen := map[string]bool{}
 	for _, f := range []struct {
 		name  string
 		roots func(string) []string
 	}{{"Dropbox", dropboxRoots}, {"OneDrive", onedriveRoots}, {"Nextcloud", nextcloudRoots}} {
-		if r := f.roots(home); len(r) > 0 && !slices.ContainsFunc(out, func(c cloud) bool { return c.root == r[0] }) {
-			out = append(out, cloud{f.name, r[0]})
+		var cs []cloud
+		for _, r := range f.roots(home) {
+			if k := realPath(r); !seen[k] {
+				seen[k] = true
+				cs = append(cs, cloud{name: f.name, root: r})
+			}
 		}
+		for i := range cs {
+			cs[i].many = len(cs) > 1
+		}
+		out = append(out, cs...)
 	}
 	return out
 }
 
-// existingDirs returns the paths that are directories, without repeats, in order.
+// realPath is the path with its symlinks resolved, to find two names of one folder.
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
+}
+
+// existingDirs returns the paths that are directories, in order. Two names of one folder
+// (a symlink) count once.
 func existingDirs(paths []string) []string {
 	var out []string
+	seen := map[string]bool{}
 	for _, p := range paths {
-		if p == "" || slices.Contains(out, p) {
+		if p == "" || seen[realPath(p)] {
 			continue
 		}
 		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			seen[realPath(p)] = true
 			out = append(out, p)
 		}
 	}
