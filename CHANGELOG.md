@@ -7,6 +7,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
 ### Added
 
 - The start screen also finds OneDrive and Nextcloud folders, and shows the cloud of each sync folder. `other cloud folder…` replaces `other Dropbox folder…`.
@@ -51,5 +53,6 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 - The file mode of mded: the file sidebar, open a file by its path, `:e FILE`, `:w FILE`, and the `show_hidden` setting.
 
-[Unreleased]: https://github.com/biomassa/pasaran/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/biomassa/pasaran/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/biomassa/pasaran/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/biomassa/pasaran/releases/tag/v0.1.0
