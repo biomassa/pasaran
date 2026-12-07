@@ -199,7 +199,7 @@ The tree shows the notebooks and their notes. `Trash` is at the bottom. `Conflic
 | `↑`, `↓` | Move. |
 | `pgup`, `pgdown` | Move one screen. |
 | `home`, `end` | Go to the first or the last entry. |
-| `enter`, `space`, double-click | Open a note. Open or close a notebook. |
+| `enter`, `space`, double-click | Open a note and move the focus to it. Open or close a notebook. |
 | `→` | Open a notebook, then go to its first entry. On a note: open the note and move the focus to it. |
 | `←` | Close a notebook, or go to the parent. |
 | `a` | Make a new note. |
@@ -215,6 +215,8 @@ The tree shows the notebooks and their notes. `Trash` is at the bottom. `Conflic
 | `tab`, `shift+tab` | Move the focus to the note. |
 | `?` | Show the keys. |
 | `q` | Quit. |
+
+When the cursor moves to a note, the note opens for viewing, and the focus stays in the tree. A click on a note also opens it. While the open note is in edit mode, a move does not open a note.
 
 The bottom border of the tree shows the sort, for example `title ↑`. pasaran saves the sort in the config file. Drag the border between the tree and the note to change the width. pasaran saves the width too.
 

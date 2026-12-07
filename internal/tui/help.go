@@ -101,10 +101,10 @@ var (
 	}
 	treeHelp = []helpKey{
 		{"", "Notebooks"},
-		{"↑, ↓", "move"},
+		{"↑, ↓", "move; on a note: show it"},
 		{"pgup, pgdown", "one screen up, down"},
 		{"home, end", "first, last entry"},
-		{"enter, space, double-click", "open a note, open or close a notebook"},
+		{"enter, space, double-click", "open a note and focus it, open or close a notebook"},
 		{"→", "open a notebook, then go to its first entry; on a note: open it and focus it"},
 		{"←", "close a notebook, or go to the parent"},
 		{"a", "new note"},
